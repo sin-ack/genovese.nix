@@ -1,0 +1,17 @@
+module(name = "transitive-override")
+
+# Neither `platforms` nor `rules_license` is a direct `bazel_dep` of the root
+# module; both are pulled in transitively by `@bazel_tools`.  Bzlmod overrides
+# in the root MODULE.bazel apply globally to transitive dependencies, so
+# bazelVendor must still materialize/cache them in Stage 1.
+git_override(
+    module_name = "platforms",
+    commit = "ab99943ab6bed53cff461a3afa99fc79d31e4351",
+    remote = "https://github.com/bazelbuild/platforms.git",
+)
+
+archive_override(
+    module_name = "rules_license",
+    integrity = "sha256-JtQCH2iY4juC75UweDid1JrCtWGKxWSt5O+HzO0Uezg=",
+    urls = ["https://github.com/bazelbuild/rules_license/releases/download/1.0.0/rules_license-1.0.0.tar.gz"],
+)

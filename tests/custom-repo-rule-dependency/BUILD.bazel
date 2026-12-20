@@ -1,0 +1,6 @@
+load(":verify.bzl", "verify_test")
+
+verify_test(
+    name = "verify",
+    result = "@downstream//:result.txt",
+)

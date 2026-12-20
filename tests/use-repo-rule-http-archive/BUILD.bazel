@@ -1,0 +1,7 @@
+load(":verify.bzl", "verify_test")
+
+verify_test(
+    name = "verify",
+    patched = "@patch_cmds_archive//:patched.txt",
+    plain = "@plain_archive//:MODULE.bazel",
+)

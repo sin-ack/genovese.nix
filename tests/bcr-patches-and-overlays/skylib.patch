@@ -1,0 +1,4 @@
+--- /dev/null
++++ b/genovese_marker.bzl
+@@ -0,0 +1 @@
++GENOVESE_PATCHED = "patch-applied-ok"

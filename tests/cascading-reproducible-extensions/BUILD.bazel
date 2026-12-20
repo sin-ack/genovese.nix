@@ -1,0 +1,6 @@
+load(":verify.bzl", "verify_test")
+
+verify_test(
+    name = "verify",
+    parsed = "@ext_a_result//:parsed.txt",
+)

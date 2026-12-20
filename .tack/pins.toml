@@ -1,0 +1,22 @@
+[all_follow]
+nixpkgs = "nixpkgs"
+
+[inputs.nixpkgs]
+url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst"
+
+[inputs.gitignoreSrc]
+url = "github:hercules-ci/gitignore.nix"
+type = "fetch"
+
+[inputs.fenix]
+url = "github:nix-community/fenix/monthly"
+
+[inputs.tack]
+url = "github:manic-systems/tack"
+tag = "v{version}"
+
+[inputs.crane]
+url = "github:ipetkov/crane"
+
+[tack]
+recomposable = true

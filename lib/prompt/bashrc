@@ -1,0 +1,24 @@
+if [[ -f ~/.bashrc ]]; then
+  source ~/.bashrc
+fi
+
+_genovese_bazel_env_prompt() {
+  [[ $PS1 == *'(bazel-env) '* ]] && return
+
+  local lead="" rest=$PS1
+  while [[ $rest == '\n'* || $rest == $'\n'* ]]; do
+    if [[ $rest == '\n'* ]]; then
+      lead+='\n' rest=${rest:2}
+    else
+      lead+=$'\n' rest=${rest:1}
+    fi
+  done
+  PS1="$lead(bazel-env) $rest"
+}
+_genovese_bazel_env_prompt
+
+if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+  PROMPT_COMMAND+=(_genovese_bazel_env_prompt)
+else
+  PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}_genovese_bazel_env_prompt"
+fi

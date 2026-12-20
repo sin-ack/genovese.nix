@@ -1,0 +1,21 @@
+module(name = "use-repo-rule-http-archive")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# Plain http_archive with build_file_content (no patch_cmds).
+http_archive(
+    name = "plain_archive",
+    build_file_content = 'exports_files(["MODULE.bazel"])',
+    integrity = "sha256-M4TrHDB2JwT7445EAgThFBVAhsj8iowuPihEECjAGag=",
+    urls = ["https://github.com/bazelbuild/platforms/releases/download/1.0.0/platforms-1.0.0.tar.gz"],
+)
+
+# http_archive with patch_cmds: cannot be materialized with plain tar+patch,
+# must fall back to `bazel vendor --repo`.
+http_archive(
+    name = "patch_cmds_archive",
+    build_file_content = 'exports_files(["patched.txt"])',
+    integrity = "sha256-M4TrHDB2JwT7445EAgThFBVAhsj8iowuPihEECjAGag=",
+    patch_cmds = ["echo patched-by-cmd > patched.txt"],
+    urls = ["https://github.com/bazelbuild/platforms/releases/download/1.0.0/platforms-1.0.0.tar.gz"],
+)

@@ -1,0 +1,9 @@
+module(name = "git-override")
+
+bazel_dep(name = "platforms", version = "1.0.0")
+
+git_override(
+    module_name = "platforms",
+    commit = "ab99943ab6bed53cff461a3afa99fc79d31e4351",
+    remote = "https://github.com/bazelbuild/platforms.git",
+)

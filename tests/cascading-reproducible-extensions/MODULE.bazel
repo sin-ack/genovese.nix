@@ -1,0 +1,12 @@
+module(name = "cascading-reproducible-extensions")
+
+# ext_b is reproducible=True (omitted from MODULE.bazel.lock) and creates an
+# http_archive repo (@ext_b_skylib).
+ext_b = use_extension("//:ext_b.bzl", "ext_b")
+use_repo(ext_b, "ext_b_skylib")
+
+# ext_a is also reproducible=True, and ext_a.bzl load()s a .bzl file directly
+# from @ext_b_skylib.  Stage 2 must evaluate ext_b first, materialize/pin
+# @ext_b_skylib, and only then evaluate ext_a.
+ext_a = use_extension("//:ext_a.bzl", "ext_a")
+use_repo(ext_a, "ext_a_result")

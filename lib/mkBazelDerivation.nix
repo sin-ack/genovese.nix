@@ -1,0 +1,144 @@
+# Create a derivation that provides, as part of its nativeBuildInputs, a Bazel
+# executable for the build platform.
+#
+# Most users should not use this derivation builder directly, and prefer
+# `bazelBuild`/`bazelTest`/`bazelRun` instead.
+{ mkBazels }:
+{
+  # The Nixpkgs package set to use for the derivation.
+  pkgs,
+  # The Bazel derivation to use for this build.  If not provided, the default
+  # Bazel derivation the library is instantiated with will be used.
+  bazel ? null,
+  # The vendor directory to use.  This argument is practically mandatory for all
+  # Bzlmod-based builds.  To obtain it, please see the documentation of
+  # `genovese.bazelVendor`.
+  #
+  # If provided, all Bazel commands will pick up --vendor_dir.
+  vendorDir ? null,
+  # Internal use only.  Specifies a `repositoryCache` to use when
+  # `vendorDir.repositoryCache` is null.
+  repositoryCache ? null,
+  ...
+}@args:
+let
+  inherit (pkgs) lib;
+  buildSystem = pkgs.stdenv.buildPlatform.system;
+
+  rest = lib.removeAttrs args [
+    "pkgs"
+    "bazel"
+    "vendorDir"
+    "repositoryCache"
+  ];
+  bazelToUse = if bazel != null then bazel else mkBazels.${buildSystem} pkgs;
+
+  # A significant chunk of Bazel's cold startup time is extracting the install
+  # base, which hurts especially with small derivations like Vendor Mode
+  # repo materialization.  To avoid that, we cache the install base in a
+  # derivation so we can re-use it when necessary.
+  installBase = pkgs.stdenvNoCC.mkDerivation (
+    lib.optionalAttrs (bazelToUse ? version) { inherit (bazelToUse) version; }
+    // {
+      name = bazelToUse.name + "-install-base";
+
+      nativeBuildInputs = [ bazelToUse ];
+
+      phases = [ "installPhase" ];
+      installPhase = ''
+        runHook preInstall
+
+        export HOME="''${TMPDIR:-/tmp}/bazel-home"
+        mkdir -p "$HOME"
+
+        # Run some dummy command to make Bazel extract its output base.
+        bazel --output_user_root="$TMPDIR/root" --install_base="$out" --batch help
+
+        runHook postInstall
+      '';
+    }
+  );
+in
+if (baseNameOf (lib.getExe bazelToUse)) != "bazel" then
+  throw ''
+    The provided Bazel derivation does not expose the main Bazel executable as
+    "bazel".  This will break the default usage of Bazel in all cases.  Please
+    ensure that your Bazel derivation sets meta.mainProgram = "bazel" and also
+    exposes the "bazel" executable.
+  ''
+else
+  pkgs.stdenvNoCC.mkDerivation (
+    rest
+    // {
+      nativeBuildInputs = (rest.nativeBuildInputs or [ ]) ++ [
+        bazelToUse
+        pkgs.findutils
+      ];
+
+      # Bazel writes its output_user_root under $HOME/.cache/bazel by default,
+      # which fails because Nix will set HOME to /homeless-shelter to catch
+      # bad-behaving programs.
+      preHook =
+        let
+          repoCache = vendorDir.repositoryCache or repositoryCache;
+        in
+        (rest.preHook or "")
+        + ''
+          export HOME="''${TMPDIR:-/tmp}/bazel-home"
+          mkdir -p "$HOME"
+
+          # Unfortunately Bazel throws us a curveball here, in that the
+          # install base is expected to have a timestamp in the future
+          # (now + 10 years).  This conflicts with Nix's override of the
+          # timestamps to "1" (1970-01-01).  Therefore, to avoid full copies,
+          # we must use cp --reflink and touch the install base into the
+          # far future.
+          cp -r --reflink=auto "${installBase}" "$HOME/install"
+          find "$HOME/install" -exec touch -t 209912312359.59 \{\} \+
+
+          # Actually make Bazel use the warmed up install base by pointing to
+          # it.  Since we can't set system_rc in the Nix sandbox and the
+          # workspace_rc is user-provided, our only option is home_rc.
+          cat > "$HOME/.bazelrc" <<EOF
+          startup --install_base=$HOME/install
+          EOF
+
+          # TODO: Verify that the user has not specified --nohome_rc in their
+          #       startup options which would be catastrophic for us.
+        ''
+        + (lib.optionalString (vendorDir != null) ''
+          export BAZEL_VENDOR_DIR="$HOME/vendor"
+
+          mkdir -p "$BAZEL_VENDOR_DIR"
+          ln -s "${vendorDir}"/* "$BAZEL_VENDOR_DIR"
+          rm -f "$BAZEL_VENDOR_DIR/VENDOR.bazel"
+          cp --no-preserve=mode "${vendorDir}/VENDOR.bazel" "$BAZEL_VENDOR_DIR/"
+
+          cat >> "$HOME/.bazelrc" <<EOF
+          common --vendor_dir=$BAZEL_VENDOR_DIR
+          EOF
+        '')
+        + (lib.optionalString (repoCache != null) ''
+          ${lib.optionalString (args ? outputHash) ''
+            # We're in a FOD, which has network access and may download new
+            # files that Bazel will then try to write into --repository_cache,
+            # and if it tried to write to repoCache directly it would croak
+            # (since repoCache is a Nix store path).  Instead, construct a
+            # symlink farm.  This isn't needed in offline derivations where
+            # the cache can be considered read-only.
+
+            export BAZEL_REPO_CACHE="$HOME/repo-cache"
+            cp -rs "${repoCache}" "$BAZEL_REPO_CACHE"
+            chmod -R u+w "$BAZEL_REPO_CACHE"
+          ''}
+          cat >> "$HOME/.bazelrc" <<EOF
+          common --repository_cache=${if args ? outputHash then "$BAZEL_REPO_CACHE" else "${repoCache}"}
+          ${lib.optionalString (lib.versionAtLeast bazelToUse.version "8.3.0") "common --repo_contents_cache="}
+          # FIXME: Support mirrors and downloader config (currently breaks
+          #        canonical ID in cache)
+          ${lib.optionalString (lib.versionAtLeast bazelToUse.version "8.4.0") "common --module_mirrors="}
+          common --downloader_config=
+          EOF
+        '');
+    }
+  )

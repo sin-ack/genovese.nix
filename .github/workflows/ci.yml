@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  tests:
+    name: tests / bazel ${{ matrix.bazel }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+        bazel:
+          - "8"
+          - "9"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Run Bazel ${{ matrix.bazel }} checks
+        run: |
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          targets=()
+          while IFS= read -r attr; do
+            [ -n "$attr" ] && targets+=(".#checks.${system}.${attr}")
+          done < <(
+            nix eval --raw ".#checks.${system}" --apply '
+              checks:
+              builtins.concatStringsSep "\n" (
+                builtins.filter (n: builtins.match "bazel${{ matrix.bazel }}-.*" n != null) (
+                  builtins.attrNames checks
+                )
+              )
+            '
+          )
+          nix build --print-build-logs --allow-import-from-derivation --no-link "${targets[@]}"

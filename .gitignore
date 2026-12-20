@@ -1,0 +1,7 @@
+/result
+/result-*
+/.direnv
+
+/bazel-*
+/tests/*/bazel-*
+/target/

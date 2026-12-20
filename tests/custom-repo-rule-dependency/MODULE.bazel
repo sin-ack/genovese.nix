@@ -1,0 +1,4 @@
+module(name = "custom-repo-rule-dependency")
+
+ext = use_extension("//:repos.bzl", "repos_ext")
+use_repo(ext, "downstream", "upstream")

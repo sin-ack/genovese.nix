@@ -1,0 +1,198 @@
+# genovese.nix
+
+*Fresh, unadulterated Bazel right in your Nix!*
+
+genovese.nix is a library intended to make upstream Bazel compatible
+and ergonomic to use with Nix and NixOS.
+
+## Why?
+
+[Bazel] is a hermetic[^1] and incremental build system, in a similar
+philosophy to Nix, but taking a different approach to how it packages
+artifacts compared to e.g. Nixpkgs.  In particular, instead of supplying
+the entire runtime closure all the way down to the libc and dynamic linker
+in a non-relocatable store under /nix/store, Bazel instead prefers to
+bundle all the required files for an artifact in a relocatable "runfiles"
+directory which allows artifacts to be portable, provided that there is
+a stable OS ABI (usually libc) that the artifact can rely upon.
+
+Bazel itself is built this way, which makes it compatible with
+conventional GNU/Linux distributions.  However, NixOS is a particularly rough
+edge case because it defines no OS-level ABI at all, beyond what the
+Linux kernel provides: there is no standard libc, and the dynamic linker
+is by default stub-ld which refuses to run any programs.  In such a hostile
+environment, Bazel cannot run out-of-the-box.
+
+Of course, Nixpkgs does package Bazel too, but there are several problems
+with the Nixpkgs-provided Bazel:
+
+- It usually lags behind upstream Bazel releases.
+- Nixpkgs packages Bazel as a single version for each major release.
+  If your project is currently behind on the current Bazel major version,
+  you have to keep Nixpkgs behind or are forced to upgrade your Bazel version
+  too.
+- Nixpkgs patches Bazel in various ways, some of which break remote cache
+  compatibility with upstream Bazel.  In particular, the default shell used
+  for certain actions and the PATH variable passed to actions is customized
+  to a Nix store path, which is otherwise either the user's PATH or
+  (with `--incompatible_strict_action_env`) set to the hardcoded string
+  `/usr/bin:/usr/sbin:/bin` which, even if no tools are used from PATH,
+  allows the action keys to match and cached artifacts to be used.  Because
+  this hardcoded string is customized under Nixpkgs, the Bazel built under
+  this scenario gets no cache hits at all.
+  
+To fix these issues, we fetch upstream Bazel distributions as-is and provide
+a lightweight, mostly-transparent sandbox to make Bazel and its built artifacts
+work under NixOS and non-NixOS systems alike.
+  
+[Bazel]: https://bazel.build/
+[Bubblewrap]: https://github.com/containers/bubblewrap
+[^1]: Well, mostly.  There are still some hermeticity issues, but the
+  community is actively working on improving it.
+
+## Roadmap
+
+genovese.nix is under active development, and may have bugs.
+
+It should be generally safe to use the provided Bazel derivations as-is in
+e.g. a devshell, as they have been battle-tested for a while, but the
+derivation builders are still yet to be tested thoroughly under many
+scenarios.
+
+- [x] Hermetic upstream Bazel derivation for NixOS and non-NixOS alike
+- [x] Derivation builders for common use-cases
+  - [x] Trivial, dependency-free builds
+  - [x] Bazel [Vendor Mode](https://bazel.build/external/vendor) for non-trivial builds
+  - [x] Constructing vendor folder in Nix for parallel downloads and granular caching
+- [ ] Recipe/support for connecting Bazel to a remote cache in derivations (impure)
+- [ ] [Nixception](https://github.com/layus/nixception) support - fully pure, cached, incremental Bazel builds in Nix derivations!
+  - [ ] Combine the above two to run Bazel builds, purely, on an RBE cluster!!
+  
+## Supported Versions
+
+Currently, all versions of Bazel 8 and 9 are supported.
+
+> [!IMPORTANT]
+> To enable maximum compatibility, genovese.nix includes versions of Bazel
+> that have known vulnerabilities, e.g. Java4Shell.  It is not recommended
+> to use these versions but you will nevertheless be able to obtain a Bazel
+> derivation for these versions.  It is your responsibility to ensure you
+> are using an up-to-date version of Bazel.
+
+## Usage
+
+1. Include genovese.nix as an input to your setup:
+
+   - **Flakes:**
+     
+     ```nix
+     # flake.nix
+     {
+       inputs = {
+         # ...
+         genovese = {
+           url = "github:sin-ack/genovese.nix";
+         };
+       };
+     }
+     ```
+     
+     <!-- TODO: Expose inputs thru tack somehow so .nixpkgs.follows can work -->
+ 
+   - **[tack](https://github.com/manic-systems/tack):** `tack add github:sin-ack/genovese.nix`
+   
+2. Import the library, and select your preferred Bazel version:
+
+   ```nix
+   # Flakes example
+   {
+     # ...
+     
+     outputs = {self, ...}@inputs:
+     let
+       genovese = (import inputs.genovese {}).fromBazelversionFile ./.bazelversion;
+     in {
+       # ...
+     };
+   }
+   ```
+   
+3. Use genovese.nix to run your Bazel builds:
+
+   ```nix
+   {
+     outputs = {self, ...}@inputs:
+     let
+       pkgsFor = system: import nixpkgs { localSystem = system; };
+       genovese = (import inputs.genovese {}).fromBazelversionFile ./.bazelversion;
+     in {
+       packages = forAllSystems (system: let
+           pkgs = pkgsFor system;
+         in {
+           my-package = genovese.bazelBuild {
+             inherit pkgs;
+
+             name = "my-package";
+             version = "0.0.0";
+
+             target = "//my/package:target";
+             bazelCommonArgs = ["--config=my_config"];
+             
+             # If you have tests associated with this target, specify
+             # `tests` to automatically run them and fail the package if they
+             # don't pass:
+             tests = ["//my/package/..."];
+             # By default, both the package and tests are built with
+             # --compilation_mode=opt to avoid building the graph twice.
+             # If you want more detailed stack traces etc. in tests, build
+             # the tests only in debug mode:
+             #
+             # testsCompilationMode = "dbg";
+             
+             # If your artifact depends on system libraries, specify them here
+             # and they will be auto-linked via autoPatchelfHook:
+             buildInputs = [
+               pkgs.zlib
+             ];
+             
+             meta = {
+               description = "My cool package";
+               # (Optionally) Set meta.mainProgram to link the executable of the target:
+               mainProgram = "package";
+             };
+           };
+         });
+     };
+   }
+   ```
+
+4. (Optional) Provide the Bazel derivation used in your builds as part of your devshell:
+
+   ```nix
+   {
+     outputs = {self, ...}@inputs:
+     let
+       pkgsFor = system: import nixpkgs { localSystem = system; };
+       genovese = (import inputs.genovese {}).fromBazelversionFile ./.bazelversion;
+     in {
+       # ...
+       
+       devShells = forAllSystems (system: let
+           pkgs = pkgsFor system;
+         in {
+           default = pkgs.mkShell {
+             packages = [
+               (genovese.bazelFor pkgs)
+               # ...
+             ];
+             
+             # Your custom shell hook etc. goes here.
+           };
+         });
+     };
+   }
+   ```
+
+## License
+
+This package is licensed under the MIT (Expat) license.  See [LICENSE](./LICENSE) for details.

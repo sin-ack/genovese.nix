@@ -1,0 +1,43 @@
+GNU make 4.4 restarts whenever it "remakes" a makefile, even when the
+recipe did not change the file.  glibc 2.17 marks the generated headers
+that it includes as makefiles (`bits/stdio_lim.d`, `libc-abis.h`,
+`gnu/lib-names.h`) with a no-op recipe, which turns every make
+invocation into an endless restart loop.
+
+Give the target the timestamp of the stamp file it depends on.  It is
+then up to date and make has nothing left to do.  Plain `touch` would
+instead make it look like the header is newer than every object
+compiled using that header so far, and therefore cause a cascading
+rebuild of most of libc from each subdirectory's sub-make needlessly.
+
+--- a/Makeconfig
++++ b/Makeconfig
+@@ -915,7 +915,7 @@ postclean-generated += soversions.mk soversions.i \
+ # We use a stamp file to avoid unnecessary recompilations.
+ before-compile += $(common-objpfx)gnu/lib-names.h
+ ifeq ($(soversions.mk-done),t)
+-$(common-objpfx)gnu/lib-names.h: $(common-objpfx)gnu/lib-names.stmp; @:
++$(common-objpfx)gnu/lib-names.h: $(common-objpfx)gnu/lib-names.stmp; @touch -r $< $@
+ $(common-objpfx)gnu/lib-names.stmp: $(..)scripts/lib-names.awk \
+ 				    $(common-objpfx)soversions.i
+ 	$(make-target-directory)
+--- a/Makerules
++++ b/Makerules
+@@ -110,7 +110,7 @@ endif # $(versioning) = yes
+ 
+ ifndef avoid-generated
+ before-compile := $(common-objpfx)libc-abis.h $(before-compile)
+-$(common-objpfx)libc-abis.h: $(common-objpfx)libc-abis.stamp; @:
++$(common-objpfx)libc-abis.h: $(common-objpfx)libc-abis.stamp; @touch -r $< $@
+ $(common-objpfx)libc-abis.stamp: $(..)scripts/gen-libc-abis \
+ 			     $(firstword $(wildcard $(sysdirs:=/libc-abis)) \
+ 					 $(..)libc-abis) \
+@@ -1215,7 +1215,7 @@ L_cuserid ?= 1
+ 
+ stdio_lim = $(common-objpfx)bits/stdio_lim.h
+ 
+-$(stdio_lim:lim.h=%.h) $(stdio_lim:lim.h=%.d): $(stdio_lim:lim.h=%.st); @:
++$(stdio_lim:lim.h=%.h) $(stdio_lim:lim.h=%.d): $(stdio_lim:lim.h=%.st); @touch -r $< $@
+ $(stdio_lim:h=st): $(..)stdio-common/stdio_lim.h.in $(..)Rules \
+ 		   $(common-objpfx)config.make
+ 	$(make-target-directory)

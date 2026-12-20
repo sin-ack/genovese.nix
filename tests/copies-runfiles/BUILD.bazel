@@ -1,0 +1,17 @@
+load(":rule.bzl", "script_with_runfile")
+
+script_with_runfile(
+    name = "hello",
+    content = [
+        "if ! file=\"$(rlocation _main/file.txt)\"; then",
+        "  echo \"rlocation failed\"",
+        "  exit 1",
+        "fi",
+        "cat \"$file\"",
+        # bazelRun needs an output to work.
+        "if [[ -n \"${out:-}\" ]]; then",
+        "  cp \"$file\" \"$out\"",
+        "fi",
+    ],
+    runfile = "//:file.txt",
+)

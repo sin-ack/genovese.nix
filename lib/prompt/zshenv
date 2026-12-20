@@ -1,0 +1,36 @@
+if [[ -n ${GENOVESE_BAZEL_ENV_ZDOTDIR+x} ]]; then
+  export ZDOTDIR=$GENOVESE_BAZEL_ENV_ZDOTDIR
+  unset GENOVESE_BAZEL_ENV_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+
+if [[ -f ${ZDOTDIR:-$HOME}/.zshenv ]]; then
+  source "${ZDOTDIR:-$HOME}/.zshenv"
+fi
+
+if [[ -o interactive ]]; then
+  _genovese_bazel_env_prompt() {
+    [[ $PROMPT == *'(bazel-env) '* ]] && return
+    # Keep leading newlines in front of the prefix.
+    local lead="" rest=$PROMPT
+    while [[ $rest == $'\n'* ]]; do
+      lead+=$'\n' rest=${rest:1}
+    done
+    PROMPT="$lead(bazel-env) $rest"
+  }
+
+  # Prompt themes are usually set up in .zshrc, after this file, and some of
+  # them rebuild the prompt in their own precmd hooks.  Move our hook to the
+  # end of the list on the first prompt, so that it runs after theirs.
+  _genovese_bazel_env_prompt_init() {
+    precmd_functions=(
+      ${precmd_functions:#_genovese_bazel_env_prompt_init}
+      _genovese_bazel_env_prompt
+    )
+    _genovese_bazel_env_prompt
+  }
+
+  typeset -ga precmd_functions
+  precmd_functions+=(_genovese_bazel_env_prompt_init)
+fi
