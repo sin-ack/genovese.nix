@@ -44,3 +44,34 @@ jobs:
             '
           )
           nix build --print-build-logs --allow-import-from-derivation --no-link "${targets[@]}"
+
+  e2e:
+    name: e2e / ${{ matrix.example }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+        example:
+          - abseil-cpp
+          - bazel-skylib
+          - boringssl
+          - jsonnet
+          - protobuf
+          - quiche
+          - re2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Build e2e/${{ matrix.example }}
+        run: |
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix build --print-build-logs --allow-import-from-derivation --no-link ".#e2e.${system}.${{ matrix.example }}"
