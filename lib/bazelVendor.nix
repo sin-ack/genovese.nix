@@ -1715,10 +1715,28 @@ else
               vendorRepos = materializationResult.vendorRepos;
               discoveredRepoSpecs = nextDiscoveredRepoSpecs;
             };
+
+    # Since we already know that any repository that is part of `repoHashes`/
+    # `perSystemRepoHashes` will be requested at some point by a build attempt,
+    # eagerly materialize them.  This usually cuts a significant chunk of build
+    # attempts during fixpointing.
+    eagerRepoHashNames = lib.filter (name: !(stage1ModuleOverrides ? ${name})) (
+      builtins.attrNames effectiveRepoHashes
+    );
+    stage1RepositoryCache = mkRepositoryCache "bzlmod-stage1-repo-cache" stage1RepoCacheFiles;
+    stage1VendorDir = mkVendorDir "bzlmod-stage1-vendor-dir" stage1ModuleOverrides;
+    eagerRepoHashVendorRepos = lib.genAttrs eagerRepoHashNames (
+      canonicalName:
+      materializeVendorDir {
+        inherit canonicalName;
+        repositoryCache = stage1RepositoryCache;
+        vendorDir = stage1VendorDir;
+      }
+    );
   in
   stage2FixpointLayer {
     attempt = 1;
     repositoryCacheFiles = stage1RepoCacheFiles;
-    vendorRepos = stage1ModuleOverrides;
+    vendorRepos = stage1ModuleOverrides // eagerRepoHashVendorRepos;
     discoveredRepoSpecs = { };
   }
