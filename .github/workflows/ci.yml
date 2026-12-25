@@ -33,9 +33,17 @@ jobs:
       - name: Build shared Bazel derivations
         run: |
           system=$(nix eval --impure --raw --expr builtins.currentSystem)
-          nix build --print-build-logs --no-link \
-            ".#packages.${system}.bazel_8" \
-            ".#packages.${system}.bazel_9"
+          nix build --print-build-logs -o "$RUNNER_TEMP/bazel_8" ".#packages.${system}.bazel_8"
+          nix build --print-build-logs -o "$RUNNER_TEMP/bazel_9" ".#packages.${system}.bazel_9"
+          nix copy --to "file://$RUNNER_TEMP/nix-cache" \
+            "$(readlink -f "$RUNNER_TEMP/bazel_8")" \
+            "$(readlink -f "$RUNNER_TEMP/bazel_9")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: base-nix-cache-${{ matrix.os }}
+          path: ${{ runner.temp }}/nix-cache
+          retention-days: 1
 
   tests:
     name: tests / bazel ${{ matrix.bazel }} (${{ matrix.os }})
@@ -60,6 +68,14 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@main
         with:
           use-flakehub: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: base-nix-cache-${{ matrix.os }}
+          path: ${{ runner.temp }}/nix-cache
+
+      - name: Import shared Bazel derivations
+        run: nix copy --from "file://$RUNNER_TEMP/nix-cache" --no-check-sigs --all
 
       - name: Run Bazel ${{ matrix.bazel }} checks
         run: |
@@ -108,6 +124,14 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@main
         with:
           use-flakehub: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: base-nix-cache-${{ matrix.os }}
+          path: ${{ runner.temp }}/nix-cache
+
+      - name: Import shared Bazel derivations
+        run: nix copy --from "file://$RUNNER_TEMP/nix-cache" --no-check-sigs --all
 
       - name: Build e2e/${{ matrix.example }}
         run: |
