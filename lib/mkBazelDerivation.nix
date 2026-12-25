@@ -126,20 +126,16 @@ else
           EOF
         '')
         + (lib.optionalString (repoCache != null) ''
-          ${lib.optionalString (args ? outputHash) ''
-            # We're in a FOD, which has network access and may download new
-            # files that Bazel will then try to write into --repository_cache,
-            # and if it tried to write to repoCache directly it would croak
-            # (since repoCache is a Nix store path).  Instead, construct a
-            # symlink farm.  This isn't needed in offline derivations where
-            # the cache can be considered read-only.
+          # Bazel may write new entries into --repository_cache even in offline
+          # builds (e.g. when fetching from a `file://` registry in the
+          # workspace, or during a FOD with network access).  Since `repoCache`
+          # is a read-only Nix store path, construct a writable symlink farm.
+          export BAZEL_REPO_CACHE="$HOME/repo-cache"
+          cp -rs "${repoCache}" "$BAZEL_REPO_CACHE"
+          chmod -R u+w "$BAZEL_REPO_CACHE"
 
-            export BAZEL_REPO_CACHE="$HOME/repo-cache"
-            cp -rs "${repoCache}" "$BAZEL_REPO_CACHE"
-            chmod -R u+w "$BAZEL_REPO_CACHE"
-          ''}
           cat >> "$HOME/.bazelrc" <<EOF
-          common --repository_cache=${if args ? outputHash then "$BAZEL_REPO_CACHE" else "${repoCache}"}
+          common --repository_cache=$BAZEL_REPO_CACHE
           ${lib.optionalString (lib.versionAtLeast bazelToUse.version "8.3.0") "common --repo_contents_cache="}
           # FIXME: Support mirrors and downloader config (currently breaks
           #        canonical ID in cache)
