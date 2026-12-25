@@ -37,6 +37,7 @@ let
     patches = [
       ../patches/glibc-2.17-configure-versions.patch
       ../patches/glibc-2.17-make-4.4.patch
+      ../patches/glibc-2.17-aarch64-dl-machine.patch
     ];
     postPatch = "";
 
