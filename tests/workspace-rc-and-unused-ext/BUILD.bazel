@@ -1,0 +1,6 @@
+load(":verify.bzl", "verify_test")
+
+verify_test(
+    name = "verify",
+    flag = "@flag_repo//:greeting",
+)

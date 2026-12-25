@@ -1,0 +1,28 @@
+module(name = "workspace-rc-and-unused-ext")
+
+bazel_dep(name = "bazel_skylib", version = "1.8.2")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# Referenced via a Starlark build flag in .bazelrc (`--@flag_repo//:greeting=...`),
+# which fails during options parsing before target loading emits unconfiguredLabel BEP events.
+http_archive(
+    name = "flag_repo",
+    build_file_content = """
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+
+string_flag(
+    name = "greeting",
+    build_setting_default = "default",
+    visibility = ["//visibility:public"],
+)
+""",
+    integrity = "sha256-vCg8381SalLDIBJ5zaS8KYZS76iYsQtNsIN9xRZSdW8=",
+    urls = ["https://github.com/bazelbuild/bazel-skylib/releases/download/1.7.1/bazel-skylib-1.7.1.tar.gz"],
+)
+
+# Unused dev_dependency extension that always fails if evaluated.  Regression
+# test ensuring bazelVendor does not fail when unrelated extensions cannot run
+# offline (such as pip or crate_universe in large monorepos).
+unused_broken = use_extension(":broken_ext.bzl", "broken_ext", dev_dependency = True)
+use_repo(unused_broken, "never_used")

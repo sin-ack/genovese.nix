@@ -1,0 +1,4 @@
+module(name = "fod-repo-hashes")
+
+ext = use_extension(":opaque.bzl", "opaque_ext")
+use_repo(ext, "opaque_repo")

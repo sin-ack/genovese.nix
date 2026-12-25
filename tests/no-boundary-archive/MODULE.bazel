@@ -1,0 +1,14 @@
+module(name = "no-boundary-archive")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# Extracting only the `os` subdirectory leaves no MODULE.bazel, REPO.bazel, or
+# WORKSPACE file at the archive root; genovese.nix must synthesize an empty
+# REPO.bazel so Bazel Vendor Mode accepts the vendored repository.
+http_archive(
+    name = "platforms_os_only",
+    build_file_content = 'exports_files(["BUILD"])',
+    integrity = "sha256-M4TrHDB2JwT7445EAgThFBVAhsj8iowuPihEECjAGag=",
+    strip_prefix = "os",
+    urls = ["https://github.com/bazelbuild/platforms/releases/download/1.0.0/platforms-1.0.0.tar.gz"],
+)

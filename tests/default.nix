@@ -39,6 +39,28 @@ let
       };
     };
 
+  mkBazelBuildTest =
+    {
+      name,
+      workspace,
+      target,
+    }:
+    let
+      src = mkWorkspaceSrc name workspace;
+    in
+    genovese.bazelBuild {
+      inherit
+        pkgs
+        name
+        target
+        src
+        ;
+      vendorDir = genovese.bazelVendor {
+        inherit pkgs src;
+        targets = [ target ];
+      };
+    };
+
   mkBazelRunTest =
     {
       name,
@@ -109,5 +131,26 @@ in
     name = "custom-repo-rule-dependency";
     workspace = ./custom-repo-rule-dependency;
     targets = [ "//:verify" ];
+  };
+
+  no-boundary-archive = mkBazelBuildTest {
+    name = "no-boundary-archive";
+    workspace = ./no-boundary-archive;
+    target = "//:artifact";
+  };
+
+  workspace-rc-and-unused-ext = mkBazelTest {
+    name = "workspace-rc-and-unused-ext";
+    workspace = ./workspace-rc-and-unused-ext;
+    targets = [ "//:verify" ];
+  };
+
+  fod-repo-hashes = mkBazelTest {
+    name = "fod-repo-hashes";
+    workspace = ./fod-repo-hashes;
+    targets = [ "//:verify" ];
+    repoHashes = {
+      "+opaque_ext+opaque_repo" = "sha256-IG5An4IHIPVm5ug04wP8DJCkeDAExrcTT9DmSPbPEd0=";
+    };
   };
 }

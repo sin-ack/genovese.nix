@@ -1,0 +1,6 @@
+genrule(
+    name = "artifact",
+    srcs = ["@platforms_os_only//:BUILD"],
+    outs = ["artifact.txt"],
+    cmd = "grep -q linux $< && echo ok > $@",
+)
