@@ -109,9 +109,14 @@ else
           # `/sys`, causing `mount("sysfs", "/sys", ...)` inside `linux-sandbox`
           # to fail with EPERM for workspaces that set
           # `--nosandbox_default_allow_network` (e.g. `bazelrc-preset.bzl`).
+          #
+          # On Darwin, Nix's build sandbox already runs inside `sandbox-exec`
+          # and macOS forbids nested `sandbox-exec` (`sandbox_apply: Operation
+          # not permitted`), so disable Bazel's `darwin-sandbox`.
           cat > "$HOME/.bazelrc" <<EOF
           startup --install_base=$HOME/install
           common --sandbox_default_allow_network
+          ${lib.optionalString pkgs.stdenv.buildPlatform.isDarwin "build --spawn_strategy=local"}
           EOF
 
           # TODO: Verify that the user has not specified --nohome_rc in their
