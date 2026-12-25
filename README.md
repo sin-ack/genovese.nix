@@ -125,7 +125,7 @@ Currently, all versions of Bazel 8 and 9 are supported.
      
      <!-- TODO: Expose inputs thru tack somehow so .nixpkgs.follows can work -->
  
-   - **[tack](https://github.com/manic-systems/tack):** `tack add github:sin-ack/genovese.nix`
+   - **[tack](https://github.com/manic-systems/tack):** `tack add genovese github:sin-ack/genovese.nix`
    
 2. Import the library, and select your preferred Bazel version:
 
