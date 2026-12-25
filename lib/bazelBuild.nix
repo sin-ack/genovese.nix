@@ -163,7 +163,7 @@ else
           cp -rL "$execroot/$path" "$out/dist/$relativePath"
         done
 
-        if ${lib.boolToString (mainProgram != null)}; then
+        ${lib.optionalString (mainProgram != null) ''
           if [[ "$(echo "$result" | jq '.executable == null')" != "true" ]]; then
             root="$(echo "$result" | jq -r '.executable.root')"
             path="$(echo "$result" | jq -r '.executable.path')"
@@ -192,7 +192,7 @@ else
             echo "Specify an executable target when using mainProgram." >&2
             exit 1
           fi
-        fi
+        ''}
 
         runHook postInstall
       '';
