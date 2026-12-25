@@ -99,8 +99,15 @@ else
           # Actually make Bazel use the warmed up install base by pointing to
           # it.  Since we can't set system_rc in the Nix sandbox and the
           # workspace_rc is user-provided, our only option is home_rc.
+          #
+          # Also disable Bazel's per-action network namespace (`linux-sandbox -N`)
+          # because Nix's build sandbox already isolates networking and omits
+          # `/sys`, causing `mount("sysfs", "/sys", ...)` inside `linux-sandbox`
+          # to fail with EPERM for workspaces that set
+          # `--nosandbox_default_allow_network` (e.g. `bazelrc-preset.bzl`).
           cat > "$HOME/.bazelrc" <<EOF
           startup --install_base=$HOME/install
+          common --sandbox_default_allow_network
           EOF
 
           # TODO: Verify that the user has not specified --nohome_rc in their
