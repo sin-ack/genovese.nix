@@ -279,6 +279,21 @@ else
         export GENOVESE_BAZEL_ENV_RESTORE_SIGNALS="''${restoreSignals[*]}"
         trap "" HUP INT QUIT
 
+        etcMountArgs=(--overlay-src /etc --tmp-overlay /etc)
+        if [[ -n "''${NIX_BUILD_TOP:-}" ]]; then
+          # Inside a Nix build sandbox, and especially in FODs where Nix
+          # bind-mounts /etc/resolv.conf, /etc/hosts, and so on onto /etc,
+          # bwrap's `--tmp-overlay /etc` fails with EINVAL and even without
+          # that, would obscure submounts anyway.  Mount a fresh writable tmpfs
+          # on /etc and bind each existing entry inside it instead.
+          etcMountArgs=(--tmpfs /etc)
+          shopt -s nullglob dotglob
+          for entry in /etc/*; do
+            etcMountArgs+=(--ro-bind "$entry" "$entry")
+          done
+          shopt -u nullglob dotglob
+        fi
+
         # Finally, actually execute the sandbox.
         exec bwrap \
           "''${rootMountArgs[@]}" \
@@ -286,8 +301,7 @@ else
           "''${bashMountArgs[@]}" \
           --die-with-parent \
           --chdir "$PWD" \
-          --overlay-src /etc \
-          --tmp-overlay /etc \
+          "''${etcMountArgs[@]}" \
           "''${glibcMountArgs[@]}" \
           "''${usrBinMountArgs[@]}" \
           ${containerInit} \
