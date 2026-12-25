@@ -7,7 +7,7 @@ and ergonomic to use with Nix and NixOS.
 
 ## Why?
 
-[Bazel] is a hermetic[^1] and incremental build system, in a similar
+[Bazel] is a hermetic[^1] and incremental build system, with a similar
 philosophy to Nix, but taking a different approach to how it packages
 artifacts compared to e.g. Nixpkgs.  In particular, instead of supplying
 the entire runtime closure all the way down to the libc and dynamic linker
@@ -44,11 +44,33 @@ with the Nixpkgs-provided Bazel:
 To fix these issues, we fetch upstream Bazel distributions as-is and provide
 a lightweight, mostly-transparent sandbox to make Bazel and its built artifacts
 work under NixOS and non-NixOS systems alike.
+
+But we're not done quite yet!  While providing Bazel is a good start, *building*
+with Bazel can be Nixified as well.  The Nixpkgs-native experience here is not
+great, because it is geared towards building published versions of third-party
+packages and is therefore not suitable for day-to-day development.
+
+Thus, genovese.nix also provides the following:
+- Derivation builders for Bazel, so you can build your artifacts, test them and
+  run them directly via Nix.
+- An *incremental* builder for Bazel [Vendor Mode] with Nix-native fetchers
+  for common scenarios, and automatic repository discovery via fixpointing.
+
+With these additions, genovese.nix intends for Bazel to become a first-class
+citizen of Nix in the DX department, making Bazel the obvious choice to describe
+builds that can be built reproducibly via Nix.
   
 [Bazel]: https://bazel.build/
 [Bubblewrap]: https://github.com/containers/bubblewrap
+[Vendor Mode]: https://bazel.build/external/vendor
 [^1]: Well, mostly.  There are still some hermeticity issues, but the
   community is actively working on improving it.
+
+## Showcase
+
+The [`e2e`](./e2e) directory provides various examples of real-world
+Bazel repositories that are successfully built with Genovese, including
+[**Bazel itself**](./e2e/bazel/default.nix)!
 
 ## Roadmap
 
@@ -60,10 +82,14 @@ derivation builders are still yet to be tested thoroughly under many
 scenarios.
 
 - [x] Hermetic upstream Bazel derivation for NixOS and non-NixOS alike
-- [x] Derivation builders for common use-cases
+- [ ] Derivation builders for common use-cases
   - [x] Trivial, dependency-free builds
   - [x] Bazel [Vendor Mode](https://bazel.build/external/vendor) for non-trivial builds
-  - [x] Constructing vendor folder in Nix for parallel downloads and granular caching
+    - [x] Constructing vendor folder in Nix for parallel downloads and granular caching
+    - [ ] Custom materializers for well-known Bazel crates
+      - [ ] `rules_rs` crate hub crates
+    - [ ] Tool to automatically generate and maintain `repoHashes` for easier adoption
+  - [ ] Make vendoring/building extremely fast on Linux with [Horapha](https://github.com/hanwen-flow/horapha) to reuse a warm Bazel with CRIU!
 - [ ] Recipe/support for connecting Bazel to a remote cache in derivations (impure)
 - [ ] [Nixception](https://github.com/layus/nixception) support - fully pure, cached, incremental Bazel builds in Nix derivations!
   - [ ] Combine the above two to run Bazel builds, purely, on an RBE cluster!!
@@ -125,18 +151,34 @@ Currently, all versions of Bazel 8 and 9 are supported.
      let
        pkgsFor = system: import nixpkgs { localSystem = system; };
        genovese = (import inputs.genovese {}).fromBazelversionFile ./.bazelversion;
+
+       src = lib.cleanSource ./.;
      in {
        packages = forAllSystems (system: let
            pkgs = pkgsFor system;
          in {
            my-package = genovese.bazelBuild {
-             inherit pkgs;
+             inherit pkgs src;
 
-             name = "my-package";
+             pname = "my-package";
              version = "0.0.0";
 
              target = "//my/package:target";
              bazelCommonArgs = ["--config=my_config"];
+             
+             # For any Bazel derivation, you will need a vendor directory.
+             # Genovese will automatically discover all your Bazel dependencies
+             # and incrementally fetch them.
+             #
+             # You may want to share the vendor derivation between multiple
+             # derivations to make things easier.  By default, the vendor
+             # directory is configured to build all targets in the main
+             # repository (change this with `targets`).
+             vendorDir = genovese.bazelVendor {
+               # Tip: If your vendor directory rebuilds too often, try
+               # minimizing `src` to only build-relevant files.
+               inherit pkgs src;
+             };
              
              # If you have tests associated with this target, specify
              # `tests` to automatically run them and fail the package if they
