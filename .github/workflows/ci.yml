@@ -6,8 +6,36 @@ on:
   pull_request:
 
 jobs:
+  base:
+    name: base (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+        with:
+          use-flakehub: false
+
+      - name: Build shared Bazel derivations
+        run: |
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix build --print-build-logs --no-link \
+            ".#packages.${system}.bazel_8" \
+            ".#packages.${system}.bazel_9"
+
   tests:
     name: tests / bazel ${{ matrix.bazel }} (${{ matrix.os }})
+    needs: [base]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -47,6 +75,7 @@ jobs:
 
   e2e:
     name: e2e / ${{ matrix.example }} (${{ matrix.os }})
+    needs: [base]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
