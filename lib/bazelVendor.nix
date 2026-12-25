@@ -239,6 +239,50 @@ else
 
             if [[ -d "$BAZEL_VENDOR_DIR/${canonicalName}" ]]; then
               cp -r --reflink=auto "$BAZEL_VENDOR_DIR/${canonicalName}" "$out"
+
+              # When `bazel vendor` builds a vendor directory, it places a
+              # `bazel-external` directory at the top of the vendor directory
+              # that points to the external repositories that are not present
+              # in the vendor directory (such as `_main`), which enables
+              # output base-independent handling of operations like
+              # `rctx.symlink` (which would otherwise point into the execroot).
+              # Such symlinks then become relative symlinks to the root of the
+              # vendor dir.
+              #
+              # However, the symlink farm we construct for the vendor dir in
+              # `mkBazelDerivation` makes this approach non-workable, because
+              # the relative symlink is resolved relative to its real path,
+              # which is now part of the Nix store instead of the build sandbox.
+              #
+              # Since `bazel vendor`-based materialization has a hard dependency
+              # on the source tree at the moment anyway, we replace those
+              # symlinks with either:
+              # - Hard copies, when in a FOD (since FODs cannot have references
+              #   to other store paths).
+              # - Symlinks into the source tree or vendor directory (depending
+              #   on the target repository) otherwise.
+              while IFS= read -r -d "" link; do
+                target="$(readlink "$link")"
+                if [[ "$target" =~ ^(\.\./)+bazel-external/([^/]+)/(.*)$ ]]; then
+                  target_repo="''${BASH_REMATCH[2]}"
+                  target_subpath="''${BASH_REMATCH[3]}"
+                  resolved=""
+                  if [[ "$target_repo" = "_main" ]]; then
+                    resolved="${src}/$target_subpath"
+                  elif [[ -e "$BAZEL_VENDOR_DIR/$target_repo/$target_subpath" ]]; then
+                    resolved="$(readlink -f "$BAZEL_VENDOR_DIR/$target_repo/$target_subpath")"
+                  fi
+                  if [[ -n "$resolved" && -e "$resolved" ]]; then
+                    chmod u+w "$(dirname "$link")"
+                    rm -f "$link"
+                    if ${lib.boolToString (effectiveRepoHashes ? ${canonicalName})}; then
+                      cp -rL --no-preserve=mode "$resolved" "$link"
+                    else
+                      ln -s "$resolved" "$link"
+                    fi
+                  fi
+                fi
+              done < <(find "$out" -type l -print0)
             else
               # If `bazel vendor` succeeded yet there is no repo, it is likely
               # that this repository was called wih `local = True` or
