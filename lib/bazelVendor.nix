@@ -888,6 +888,34 @@ else
 
     # --- Stage 2 ---
 
+    # Fetch a URL (or list of mirror URLs), resolving workspace-local `file://`
+    # URLs from `${src}` instead of passing them through to `pkgs.fetchurl`.
+    #
+    # This is necessary because during analysis, %workspace% placeholders in
+    # paths are resolved to /build/source under the Nix build sandbox (which may
+    # not necessarily contain the source tree in all derivations).
+    fetchRepoUrl =
+      {
+        url ? null,
+        urls ? lib.optional (url != null) url,
+        hash,
+      }:
+      let
+        fileMatches = lib.concatMap (
+          u:
+          let
+            m = builtins.match "file:///+build/source/(.*)" u;
+          in
+          if m != null then [ (builtins.head m) ] else [ ]
+        ) urls;
+      in
+      if fileMatches != [ ] then
+        "${src}/${builtins.head fileMatches}"
+      else
+        pkgs.fetchurl {
+          inherit urls hash;
+        };
+
     repoFetchSpecOf =
       repository:
       let
@@ -1021,7 +1049,7 @@ else
               [
                 {
                   path = e.key;
-                  drv = pkgs.fetchurl {
+                  drv = fetchRepoUrl {
                     urls = e.value;
                     hash = h;
                   };
@@ -1037,7 +1065,7 @@ else
             e:
             if (e.value or "") != "" then
               [
-                (pkgs.fetchurl {
+                (fetchRepoUrl {
                   url = e.key;
                   hash = e.value;
                 })
@@ -1052,7 +1080,7 @@ else
           remoteModuleFileOk = remoteModuleFileUrls == [ ] || remoteModuleFileIntegrity != "";
           remoteModuleFileDrv =
             if remoteModuleFileUrls != [ ] && remoteModuleFileIntegrity != "" then
-              pkgs.fetchurl {
+              fetchRepoUrl {
                 urls = remoteModuleFileUrls;
                 hash = remoteModuleFileIntegrity;
               }
@@ -1109,7 +1137,7 @@ else
 
           archiveDrv =
             if urls != [ ] && integrity != null then
-              pkgs.fetchurl {
+              fetchRepoUrl {
                 inherit urls;
                 hash = integrity;
               }
@@ -1192,7 +1220,7 @@ else
             needsBazelVendor = false;
             repositoryContents = materializeHttpFile {
               inherit canonicalName downloadedFilePath executable;
-              fileDrv = pkgs.fetchurl {
+              fileDrv = fetchRepoUrl {
                 inherit urls;
                 hash = integrity;
               };
@@ -1232,7 +1260,7 @@ else
             needsBazelVendor = false;
             repositoryContents = materializeHttpJar {
               inherit canonicalName downloadedFileName;
-              jarDrv = pkgs.fetchurl {
+              jarDrv = fetchRepoUrl {
                 inherit urls;
                 hash = integrity;
               };
