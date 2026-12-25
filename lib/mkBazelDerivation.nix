@@ -51,8 +51,12 @@ let
         export HOME="''${TMPDIR:-/tmp}/bazel-home"
         mkdir -p "$HOME"
 
-        # Run some dummy command to make Bazel extract its output base.
-        bazel --output_user_root="$TMPDIR/root" --install_base="$out" --batch help
+        # Run some dummy command to make Bazel extract its install base.
+        # Extract into $TMPDIR first because Bazel creates `<install_base>.lock`
+        # next to the the install base (which would be outside "$out") and that
+        # makes the nix-darwin sandbox very upset.
+        bazel --output_user_root="$TMPDIR/root" --install_base="$TMPDIR/install-base" --batch help
+        mv "$TMPDIR/install-base" "$out"
 
         runHook postInstall
       '';
