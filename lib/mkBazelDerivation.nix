@@ -58,6 +58,12 @@ let
         bazel --output_user_root="$TMPDIR/root" --install_base="$TMPDIR/install-base" --batch help
         mv "$TMPDIR/install-base" "$out"
 
+        # Under Darwin with sandbox = true, Seatbelt blocks both /usr/bin/env
+        # and /bin/bash, and we have no mount namespaces to work around this
+        # with.  This technically modifies the install base, but hopefully in
+        # a innocuous manner.
+        patchShebangs "$out"
+
         runHook postInstall
       '';
     }
