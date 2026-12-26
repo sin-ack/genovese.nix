@@ -35,14 +35,13 @@ jobs:
           system=$(nix eval --impure --raw --expr builtins.currentSystem)
           nix build --print-build-logs -o "$RUNNER_TEMP/bazel_8" ".#packages.${system}.bazel_8"
           nix build --print-build-logs -o "$RUNNER_TEMP/bazel_9" ".#packages.${system}.bazel_9"
-          nix copy --to "file://$RUNNER_TEMP/nix-cache" \
-            "$(readlink -f "$RUNNER_TEMP/bazel_8")" \
-            "$(readlink -f "$RUNNER_TEMP/bazel_9")"
+          nix-store --export $(nix-store -qR "$RUNNER_TEMP/bazel_8" "$RUNNER_TEMP/bazel_9") \
+            > "$RUNNER_TEMP/base-closure.nar"
 
       - uses: actions/upload-artifact@v4
         with:
           name: base-nix-cache-${{ matrix.os }}
-          path: ${{ runner.temp }}/nix-cache
+          path: ${{ runner.temp }}/base-closure.nar
           retention-days: 1
 
   tests:
@@ -77,10 +76,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: base-nix-cache-${{ matrix.os }}
-          path: ${{ runner.temp }}/nix-cache
+          path: ${{ runner.temp }}
 
       - name: Import shared Bazel derivations
-        run: nix copy --from "file://$RUNNER_TEMP/nix-cache" --no-check-sigs --all
+        run: nix-store --import < "$RUNNER_TEMP/base-closure.nar" > /dev/null
 
       - name: Run Bazel ${{ matrix.bazel }} checks
         run: |
@@ -137,10 +136,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: base-nix-cache-${{ matrix.os }}
-          path: ${{ runner.temp }}/nix-cache
+          path: ${{ runner.temp }}
 
       - name: Import shared Bazel derivations
-        run: nix copy --from "file://$RUNNER_TEMP/nix-cache" --no-check-sigs --all
+        run: nix-store --import < "$RUNNER_TEMP/base-closure.nar" > /dev/null
 
       - name: Build e2e/${{ matrix.example }}
         run: |
