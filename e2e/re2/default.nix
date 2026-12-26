@@ -3,6 +3,8 @@
   genovese,
 }:
 let
+  inherit (pkgs) lib;
+
   upstreamSrc = pkgs.fetchFromGitHub {
     owner = "google";
     repo = "re2";
@@ -22,13 +24,23 @@ let
     "//:parse_test"
     "//:re2_test"
   ];
+  commonNativeBuildInputs = [
+    pkgs.stdenv.cc
+  ]
+  ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
 genovese.bazelTest {
   name = "re2-tests";
   inherit pkgs src targets;
-  nativeBuildInputs = [ pkgs.stdenv.cc ];
+  # Clang header module checking rejects re2's transitive absl includes on
+  # Darwin.
+  bazelTestArgs = lib.optionals pkgs.stdenv.buildPlatform.isDarwin [
+    "--features=-layering_check"
+    "--host_features=-layering_check"
+  ];
+  nativeBuildInputs = commonNativeBuildInputs;
   vendorDir = genovese.bazelVendor {
     inherit pkgs src targets;
-    nativeBuildInputs = [ pkgs.stdenv.cc ];
+    nativeBuildInputs = commonNativeBuildInputs;
   };
 }

@@ -18,6 +18,12 @@ let
     chmod u+w "$out"
     cp "${./MODULE.bazel.lock}" "$out/MODULE.bazel.lock"
   '';
+
+  commonNativeBuildInputs = [
+    pkgs.stdenv.cc
+    pkgs.python3
+  ]
+  ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
 genovese.bazelBuild {
   name = "protoc";
@@ -27,18 +33,18 @@ genovese.bazelBuild {
   bazelBuildArgs = [
     "--copt=-Wno-error"
     "--host_copt=-Wno-error"
+  ]
+  # Protobuf uses C++17 aligned allocation, which requires macOS >= 10.13
+  # (apple_support defaults to 10.11).
+  ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [
+    "--macos_minimum_os=14.0"
+    "--host_macos_minimum_os=14.0"
   ];
-  nativeBuildInputs = [
-    pkgs.stdenv.cc
-    pkgs.python3
-  ];
+  nativeBuildInputs = commonNativeBuildInputs;
   buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.stdenv.cc.cc.lib ];
   vendorDir = genovese.bazelVendor {
     inherit pkgs src;
     targets = [ "//:protoc" ];
-    nativeBuildInputs = [
-      pkgs.stdenv.cc
-      pkgs.python3
-    ];
+    nativeBuildInputs = commonNativeBuildInputs;
   };
 }

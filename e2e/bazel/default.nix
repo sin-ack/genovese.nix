@@ -21,7 +21,8 @@ let
     pkgs.zip
     pkgs.unzip
     pkgs.which
-  ];
+  ]
+  ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
 g.bazelBuild {
   name = "bazel";
