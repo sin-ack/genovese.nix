@@ -121,10 +121,19 @@ else
           # On Darwin, Nix's build sandbox already runs inside `sandbox-exec`
           # and macOS forbids nested `sandbox-exec` (`sandbox_apply: Operation
           # not permitted`), so disable Bazel's `darwin-sandbox`.
+          #
+          # `--show_progress_rate_limit`, `--curses`, `--color`: Make Bazel's
+          # build output more compatible with `nix build` and
+          # `--print-build-logs` output (since Nix logs are append-only rather
+          # than emulating a terminal).
           cat > "$HOME/.bazelrc" <<EOF
           startup --install_base=$HOME/install
           common --sandbox_default_allow_network
           ${lib.optionalString pkgs.stdenv.buildPlatform.isDarwin "build --spawn_strategy=local"}
+
+          common --show_progress_rate_limit=10
+          common --curses=no
+          common --color=yes
           EOF
 
           # TODO: Verify that the user has not specified --nohome_rc in their
