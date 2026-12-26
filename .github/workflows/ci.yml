@@ -1,0 +1,148 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  base:
+    name: base (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+        with:
+          use-flakehub: false
+
+      - name: Build shared Bazel derivations
+        run: |
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix build --print-build-logs -o "$RUNNER_TEMP/bazel_8" ".#packages.${system}.bazel_8"
+          nix build --print-build-logs -o "$RUNNER_TEMP/bazel_9" ".#packages.${system}.bazel_9"
+          nix copy --to "file://$RUNNER_TEMP/nix-cache" \
+            "$(readlink -f "$RUNNER_TEMP/bazel_8")" \
+            "$(readlink -f "$RUNNER_TEMP/bazel_9")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: base-nix-cache-${{ matrix.os }}
+          path: ${{ runner.temp }}/nix-cache
+          retention-days: 1
+
+  tests:
+    name: tests / bazel ${{ matrix.bazel }} (${{ matrix.os }})
+    needs: [base]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+        bazel:
+          - "8"
+          - "9"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Allow unprivileged user namespaces for bwrap
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+        with:
+          use-flakehub: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: base-nix-cache-${{ matrix.os }}
+          path: ${{ runner.temp }}/nix-cache
+
+      - name: Import shared Bazel derivations
+        run: nix copy --from "file://$RUNNER_TEMP/nix-cache" --no-check-sigs --all
+
+      - name: Run Bazel ${{ matrix.bazel }} checks
+        run: |
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          targets=()
+          while IFS= read -r attr; do
+            [ -n "$attr" ] && targets+=(".#checks.${system}.${attr}")
+          done < <(
+            nix eval --raw ".#checks.${system}" --apply '
+              checks:
+              builtins.concatStringsSep "\n" (
+                builtins.filter (n: builtins.match "bazel${{ matrix.bazel }}-.*" n != null) (
+                  builtins.attrNames checks
+                )
+              )
+            '
+          )
+          nix build --print-build-logs --allow-import-from-derivation --no-link "${targets[@]}"
+
+  e2e:
+    name: e2e / ${{ matrix.example }} (${{ matrix.os }})
+    needs: [base]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+        example:
+          - abseil-cpp
+          - bazel-skylib
+          - boringssl
+          - jsonnet
+          - protobuf
+          - quiche
+          - re2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Allow unprivileged user namespaces for bwrap
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+        with:
+          use-flakehub: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: base-nix-cache-${{ matrix.os }}
+          path: ${{ runner.temp }}/nix-cache
+
+      - name: Import shared Bazel derivations
+        run: nix copy --from "file://$RUNNER_TEMP/nix-cache" --no-check-sigs --all
+
+      - name: Build e2e/${{ matrix.example }}
+        run: |
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix build --print-build-logs --allow-import-from-derivation --no-link ".#e2e.${system}.${{ matrix.example }}"
