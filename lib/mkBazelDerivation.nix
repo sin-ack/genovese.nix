@@ -79,6 +79,8 @@ else
         pkgs.findutils
       ];
 
+      __darwinAllowLocalNetworking = true;
+
       # Bazel writes its output_user_root under $HOME/.cache/bazel by default,
       # which fails because Nix will set HOME to /homeless-shelter to catch
       # bad-behaving programs.
