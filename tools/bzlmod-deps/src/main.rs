@@ -549,6 +549,13 @@ impl FileSource {
             ])),
         }
     }
+
+    pub fn to_nix_call(&self) -> NixExpr {
+        NixExpr::Call(
+            Box::new(NixExpr::Ident("fileSource".to_string())),
+            Box::new(self.to_nix()),
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -560,24 +567,21 @@ enum ModuleSource {
         registry: Option<String>,
     },
     Archive {
-        urls: Vec<String>,
-        integrity: String,
-        r#type: Option<String>,
-
-        files: HashMap<String, FileSource>,
-
-        patch_args: Vec<String>,
-        patch_cmds: Vec<String>,
-        patch_tool: Option<String>,
-        patches: Vec<FileSource>,
-
+        archive: FileSource,
+        archive_type: Option<String>,
+        strip_prefix: Option<String>,
+        strip_components: i32,
+        add_prefix: Option<String>,
+        build_file: Option<FileSource>,
+        remote_files: Vec<(String, FileSource)>,
         remote_patches: Vec<FileSource>,
         // Sadly this is separate for some bizarre reason.
         remote_patch_strip: i32,
-
-        add_prefix: Option<String>,
-        strip_components: i32,
-        strip_prefix: Option<String>,
+        remote_module_file: Option<FileSource>,
+        local_patches: Vec<FileSource>,
+        patch_strip: i32,
+        patch_args: Vec<String>,
+        local_files: Vec<(String, FileSource)>,
     },
     Git {
         remote: String,
@@ -607,7 +611,7 @@ enum ModuleSource {
 }
 
 impl ModuleSource {
-    pub fn to_nix(&self) -> NixExpr {
+    pub fn to_nix(&self, canonical_name: &str) -> NixExpr {
         match self {
             ModuleSource::Registry {
                 version,
@@ -639,49 +643,108 @@ impl ModuleSource {
                 )
             }
             ModuleSource::Archive {
-                urls,
-                integrity,
-                r#type,
-                files,
-                patch_args,
-                patch_cmds,
-                patch_tool,
-                patches,
+                archive,
+                archive_type,
+                strip_prefix,
+                strip_components,
+                add_prefix,
+                build_file,
+                remote_files,
                 remote_patches,
                 remote_patch_strip,
-                add_prefix,
-                strip_components,
-                strip_prefix,
+                remote_module_file,
+                local_patches,
+                patch_strip,
+                patch_args,
+                local_files,
             } => {
                 let mut args = HashMap::new();
 
                 args.insert(
-                    "urls".to_string(),
-                    NixExpr::List(
-                        urls.iter()
-                            .map(|url| NixExpr::String(url.to_string()))
-                            .collect(),
-                    ),
+                    "canonicalName".to_string(),
+                    NixExpr::String(canonical_name.to_string()),
                 );
 
-                args.insert(
-                    "integrity".to_string(),
-                    NixExpr::String(integrity.to_string()),
-                );
+                args.insert("archiveDrv".to_string(), archive.to_nix_call());
 
-                if let Some(r#type) = r#type {
-                    args.insert("type".to_string(), NixExpr::String(r#type.to_string()));
+                if let Some(archive_type) = archive_type {
+                    args.insert(
+                        "archiveType".to_string(),
+                        NixExpr::String(archive_type.to_string()),
+                    );
+                }
+
+                if let Some(strip_prefix) = strip_prefix {
+                    args.insert(
+                        "stripPrefix".to_string(),
+                        NixExpr::String(strip_prefix.to_string()),
+                    );
                 }
 
                 args.insert(
-                    "files".to_string(),
-                    NixExpr::AttrSet(
-                        files
+                    "stripComponents".to_string(),
+                    NixExpr::Int(*strip_components),
+                );
+
+                if let Some(add_prefix) = add_prefix {
+                    args.insert(
+                        "addPrefix".to_string(),
+                        NixExpr::String(add_prefix.to_string()),
+                    );
+                }
+
+                if let Some(build_file) = build_file {
+                    args.insert("buildFileDrv".to_string(), build_file.to_nix_call());
+                }
+
+                args.insert(
+                    "remoteFiles".to_string(),
+                    NixExpr::List(
+                        remote_files
                             .iter()
-                            .map(|(path, source)| (path.to_string(), source.to_nix()))
+                            .map(|(path, source)| {
+                                NixExpr::AttrSet(HashMap::from_iter([
+                                    ("path".to_string(), NixExpr::String(path.to_string())),
+                                    ("drv".to_string(), source.to_nix_call()),
+                                ]))
+                            })
                             .collect(),
                     ),
                 );
+
+                args.insert(
+                    "remotePatches".to_string(),
+                    NixExpr::List(
+                        remote_patches
+                            .iter()
+                            .map(|source| source.to_nix_call())
+                            .collect(),
+                    ),
+                );
+
+                args.insert(
+                    "remotePatchStrip".to_string(),
+                    NixExpr::Int(*remote_patch_strip),
+                );
+
+                if let Some(remote_module_file) = remote_module_file {
+                    args.insert(
+                        "remoteModuleFileDrv".to_string(),
+                        remote_module_file.to_nix_call(),
+                    );
+                }
+
+                args.insert(
+                    "localPatches".to_string(),
+                    NixExpr::List(
+                        local_patches
+                            .iter()
+                            .map(|source| source.to_nix_call())
+                            .collect(),
+                    ),
+                );
+
+                args.insert("patchStrip".to_string(), NixExpr::Int(*patch_strip));
 
                 args.insert(
                     "patchArgs".to_string(),
@@ -694,60 +757,19 @@ impl ModuleSource {
                 );
 
                 args.insert(
-                    "patchCmds".to_string(),
+                    "localFiles".to_string(),
                     NixExpr::List(
-                        patch_cmds
+                        local_files
                             .iter()
-                            .map(|cmd| NixExpr::String(cmd.to_string()))
+                            .map(|(path, source)| {
+                                NixExpr::AttrSet(HashMap::from_iter([
+                                    ("path".to_string(), NixExpr::String(path.to_string())),
+                                    ("pathSrc".to_string(), source.to_nix_call()),
+                                ]))
+                            })
                             .collect(),
                     ),
                 );
-
-                if let Some(patch_tool) = patch_tool {
-                    args.insert(
-                        "patchTool".to_string(),
-                        NixExpr::String(patch_tool.to_string()),
-                    );
-                }
-
-                args.insert(
-                    "patches".to_string(),
-                    NixExpr::List(patches.iter().map(|source| source.to_nix()).collect()),
-                );
-
-                args.insert(
-                    "remotePatches".to_string(),
-                    NixExpr::List(
-                        remote_patches
-                            .iter()
-                            .map(|source| source.to_nix())
-                            .collect(),
-                    ),
-                );
-
-                args.insert(
-                    "remotePatchStrip".to_string(),
-                    NixExpr::Int(*remote_patch_strip),
-                );
-
-                if let Some(add_prefix) = add_prefix {
-                    args.insert(
-                        "addPrefix".to_string(),
-                        NixExpr::String(add_prefix.to_string()),
-                    );
-                }
-
-                args.insert(
-                    "stripComponents".to_string(),
-                    NixExpr::Int(*strip_components),
-                );
-
-                if let Some(strip_prefix) = strip_prefix {
-                    args.insert(
-                        "stripPrefix".to_string(),
-                        NixExpr::String(strip_prefix.to_string()),
-                    );
-                }
 
                 NixExpr::Call(
                     Box::new(NixExpr::Ident("archiveSource".to_string())),
@@ -872,6 +894,33 @@ impl ModuleSource {
     }
 }
 
+/// Compute Bazel 8+'s canonical repository name for a single-version /
+/// non-registry-overridden Bzlmod module.
+///
+/// Bazel appends `+` to every module's canonical repo name except for the
+/// two backwards-compatibility `WELL_KNOWN_MODULES` (`bazel_tools` and
+/// `platforms`).  See:
+/// - https://github.com/bazelbuild/bazel/blob/fdd85c86597d252bae5d231324971832508ed6db/src/main/java/com/google/devtools/build/lib/bazel/bzlmod/ModuleKey.java#L44-L56
+/// - https://github.com/bazelbuild/bazel/blob/fdd85c86597d252bae5d231324971832508ed6db/src/main/java/com/google/devtools/build/lib/bazel/bzlmod/ModuleKey.java#L97-L128
+fn canonical_repo_name(module_name: &str) -> String {
+    match module_name {
+        "bazel_tools" | "platforms" => module_name.to_string(),
+        _ => format!("{module_name}+"),
+    }
+}
+
+fn normalize_local_label(label: String, root_repo_name: Option<&str>) -> String {
+    if let Some(root_repo) = root_repo_name {
+        if let Some(rest) = label.strip_prefix(&format!("@{root_repo}//")) {
+            return format!("//{rest}");
+        }
+        if let Some(rest) = label.strip_prefix(&format!("@@{root_repo}//")) {
+            return format!("//{rest}");
+        }
+    }
+    label
+}
+
 fn parse_module(path: &Path) -> misstep::Result<()> {
     let module = AstModule::parse_file(path, &MODULE_BAZEL_DIALECT).map_err(into_misstep)?;
     tracing::trace!(?module, "Parsed AST module");
@@ -889,6 +938,7 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
     };
     tracing::trace!(?stmts, "Normalized statements");
 
+    let mut root_repo_name: Option<String> = None;
     let mut modules = HashMap::new();
 
     for stmt in stmts {
@@ -902,6 +952,16 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
         };
 
         parse_call!(expr, {
+            module(
+                name: Option<String> = None,
+                version: ignored,
+                compatibility_level: ignored,
+                repo_name: Option<String> = None,
+                bazel_compatibility: ignored,
+            ) => {
+                tracing::debug!(?name, ?repo_name, "Parsed module()");
+                root_repo_name = repo_name.or(name);
+            },
             // Since we're parsing the top-level MODULE.bazel, we must
             // include dev_deps as well, so we don't handle it here.  We
             // do however handle the repo_name arg, including the case where
@@ -955,8 +1015,8 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
                 patches: Vec<String> = vec![],
                 remote_file_integrity: HashMap<String, String> = HashMap::new(),
                 remote_file_urls: HashMap<String, Vec<String>> = HashMap::new(),
-                remote_module_file_integrity: ignored,
-                remote_module_file_urls: ignored,
+                remote_module_file_integrity: Option<String> = None,
+                remote_module_file_urls: Vec<String> = vec![],
                 remote_patch_strip: i32 = 0,
                 remote_patches: HashMap<String, String> = HashMap::new(),
                 sha256: Option<String> = None,
@@ -1042,10 +1102,36 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
                     continue;
                 };
 
-                let mut patch_args = patch_args;
-                patch_args.insert(0, format!("-p{patch_strip}"));
+                if !patch_cmds.is_empty() {
+                    tracing::warn!(
+                        ?module_name,
+                        ?patch_cmds,
+                        "archive_override specifies `patch_cmds`, which is not yet supported by materializeHttpArchive."
+                    );
+                }
 
-                let mut files = files.into_iter().map(|(path, label)| (path, FileSource::Local(label))).collect::<HashMap<_, _>>();
+                if patch_tool.is_some() {
+                    tracing::warn!(
+                        ?module_name,
+                        ?patch_tool,
+                        "archive_override specifies `patch_tool`, which is not yet supported by materializeHttpArchive."
+                    );
+                }
+
+                let local_files = files
+                    .into_iter()
+                    .map(|(path, label)| {
+                        (
+                            path,
+                            FileSource::Local(normalize_local_label(
+                                label,
+                                root_repo_name.as_deref(),
+                            )),
+                        )
+                    })
+                    .collect();
+
+                let mut remote_files = Vec::new();
                 let mut remote_file_integrity = remote_file_integrity;
                 for (path, urls) in remote_file_urls.into_iter() {
                     let Some(integrity) = remote_file_integrity.remove(&path) else {
@@ -1059,47 +1145,73 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
                         continue;
                     };
 
-                    files.insert(path, FileSource::Remote { urls, integrity });
+                    remote_files.push((path, FileSource::Remote { urls, integrity }));
                 }
 
-                let build_file_content = if let Some(build_file_content) = build_file_content {
+                let remote_module_file = if !remote_module_file_urls.is_empty() {
+                    let Some(integrity) = remote_module_file_integrity else {
+                        tracing::error!(
+                            ?module_name,
+                            "archive_override specifies remote_module_file_urls without \
+                             remote_module_file_integrity.  Integrity arguments are required \
+                             for genovese.nix.  Skipping archive_override."
+                        );
+                        continue;
+                    };
+
+                    Some(FileSource::Remote {
+                        urls: remote_module_file_urls,
+                        integrity,
+                    })
+                } else {
+                    None
+                };
+
+                let build_file = if let Some(build_file_content) = build_file_content {
                     if build_file.is_some() {
                         tracing::warn!(?module_name, "archive_override specifies both `build_file` and `build_file_content`.  Preferring `build_file_content`.");
                     }
 
-                    Some(build_file_content)
-                } else if let Some(build_file) = build_file {
-                    // FIXME: This will not work, parse the label!
-                    Some(std::fs::read_to_string(PathBuf::from(build_file))?)
+                    Some(FileSource::Inline(build_file_content))
                 } else {
-                    None
+                    build_file.map(|label| {
+                        FileSource::Local(normalize_local_label(label, root_repo_name.as_deref()))
+                    })
                 };
-                if let Some(content) = build_file_content {
-                    files.insert("BUILD.bazel".to_string(), FileSource::Inline(content));
-                }
 
-                let patches = patches.into_iter().map(FileSource::Local).collect();
-                let remote_patches = remote_patches.into_iter().map(|(url, integrity)| FileSource::Remote { urls: vec![url], integrity }).collect();
+                let local_patches = patches
+                    .into_iter()
+                    .map(|label| {
+                        FileSource::Local(normalize_local_label(label, root_repo_name.as_deref()))
+                    })
+                    .collect();
+                let remote_patches = remote_patches
+                    .into_iter()
+                    .map(|(url, integrity)| FileSource::Remote {
+                        urls: vec![url],
+                        integrity,
+                    })
+                    .collect();
 
-                modules.insert(module_name, ModuleSource::Archive {
-                    urls,
-                    integrity,
-                    r#type,
-
-                    files,
-
-                    patch_args,
-                    patch_cmds,
-                    patch_tool,
-                    patches,
-
-                    remote_patches,
-                    remote_patch_strip,
-
-                    add_prefix,
-                    strip_components,
-                    strip_prefix,
-                });
+                modules.insert(
+                    module_name,
+                    ModuleSource::Archive {
+                        archive: FileSource::Remote { urls, integrity },
+                        archive_type: r#type,
+                        strip_prefix,
+                        strip_components,
+                        add_prefix,
+                        build_file,
+                        remote_files,
+                        remote_patches,
+                        remote_patch_strip,
+                        remote_module_file,
+                        local_patches,
+                        patch_strip,
+                        patch_args,
+                        local_files,
+                    },
+                );
             },
 
             git_override(
@@ -1175,7 +1287,9 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
 
                     Some(FileSource::Inline(build_file_content))
                 } else {
-                    build_file.map(FileSource::Local)
+                    build_file.map(|label| {
+                        FileSource::Local(normalize_local_label(label, root_repo_name.as_deref()))
+                    })
                 };
 
                 let sparse_checkout = if !sparse_checkout_patterns.is_empty() {
@@ -1197,7 +1311,12 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
                     None
                 };
 
-                let patches = patches.into_iter().map(FileSource::Local).collect();
+                let patches = patches
+                    .into_iter()
+                    .map(|label| {
+                        FileSource::Local(normalize_local_label(label, root_repo_name.as_deref()))
+                    })
+                    .collect();
                 let remote_patches = remote_patches.into_iter().map(|(url, integrity)| FileSource::Remote { urls: vec![url], integrity }).collect();
 
                 modules.insert(module_name, ModuleSource::Git {
@@ -1265,6 +1384,7 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
     }
 
     println!("{{");
+    println!("  fileSource,");
     println!("  gitSource,");
     println!("  archiveSource,");
     println!("  registrySource,");
@@ -1273,9 +1393,14 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
     println!("  modules = [");
 
     for (module_name, source) in modules {
+        let canonical_name = canonical_repo_name(&module_name);
         println!("    {{");
         println!("      name = {};", NixExpr::String(module_name));
-        println!("      source = {};", source.to_nix());
+        println!(
+            "      canonicalName = {};",
+            NixExpr::String(canonical_name.clone())
+        );
+        println!("      source = {};", source.to_nix(&canonical_name));
         println!("    }}");
     }
 

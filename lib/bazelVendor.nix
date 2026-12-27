@@ -376,49 +376,6 @@ else
       else
         throw "Unknown file source type: ${type}";
 
-    # FIXME: Replace this in bazel-deps output with materializeHttpArchive.
-    archiveSource =
-      {
-        urls,
-        integrity,
-        files,
-        remotePatches,
-        ...
-      }:
-      let
-        source = pkgs.fetchurl {
-          inherit urls;
-          hash = integrity;
-        };
-
-        remoteFileDrvs =
-          let
-            remoteFiles = lib.filter (file: file.type == "remote") (lib.attrValues files);
-          in
-          lib.map (
-            file:
-            pkgs.fetchurl {
-              inherit (file) urls hash;
-            }
-          ) remoteFiles;
-
-        remotePatchDrvs = lib.map (
-          file:
-          pkgs.fetchurl {
-            inherit (file) urls hash;
-          }
-        ) remotePatches;
-      in
-      {
-        repositoryCacheFiles = [ source ] ++ remoteFileDrvs ++ remotePatchDrvs;
-        moduleOverride = null;
-      };
-
-    registrySource = args: {
-      repositoryCacheFiles = [ ];
-      moduleOverride = null;
-    };
-
     # --- Materializers ---
 
     materializeHttpArchive = import ./bazelVendor/materializeHttpArchive.nix { inherit pkgs; };
@@ -494,9 +451,18 @@ else
             runHook postInstall
           '';
         };
+
+        registrySource = args: {
+          repositoryCacheFiles = [ ];
+          moduleOverride = null;
+        };
       in
       (import nixFile {
-        inherit archiveSource registrySource;
+        inherit fileSource registrySource;
+        archiveSource = args: {
+          repositoryCacheFiles = [ ];
+          moduleOverride = materializeHttpArchive.materializer args;
+        };
         gitSource = materializeGitRepository.materializer;
       }).modules;
 
@@ -506,9 +472,9 @@ else
       ++ (lib.concatMap (dep: dep.source.repositoryCacheFiles) stage1Deps)
     );
 
-    stage1ModuleOverrides = lib.genAttrs' (lib.filter (m: m.source.moduleOverride != null) stage1Deps) (
-      module: lib.nameValuePair module.name module.source.moduleOverride
-    );
+    stage1ModuleOverrides = lib.genAttrs' (lib.filter (
+      m: m.source.moduleOverride != null
+    ) stage1Deps) (module: lib.nameValuePair module.canonicalName module.source.moduleOverride);
     stage1OverriddenModuleLookup = lib.listToAttrs (
       lib.map (drv: {
         # Discard context on the string so we can use it as a key.

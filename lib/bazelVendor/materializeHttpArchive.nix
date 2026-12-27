@@ -44,7 +44,7 @@ let
     {
       canonicalName,
       archiveDrv,
-      archiveType,
+      archiveType ? "",
       stripPrefix ? "",
       stripComponents ? 0,
       addPrefix ? "",
@@ -64,7 +64,8 @@ let
       localFiles ? [ ],
     }:
     let
-      isZip = lib.elem archiveType [
+      resolvedArchiveType = inferArchiveType archiveType (archiveDrv.urls or [ (toString archiveDrv) ]);
+      isZip = lib.elem resolvedArchiveType [
         "zip"
         "jar"
         "war"
@@ -140,7 +141,8 @@ let
       name = "bzlmod-http-archive-${lib.strings.sanitizeDerivationName canonicalName}";
 
       nativeBuildInputs =
-        (unpackTools.${archiveType} or [ ]) ++ (lib.optional needPatch pkgs.pkgsBuildBuild.gnupatch);
+        (unpackTools.${resolvedArchiveType} or [ ])
+        ++ (lib.optional needPatch pkgs.pkgsBuildBuild.gnupatch);
 
       phases = [ "installPhase" ];
       installPhase = ''
@@ -161,7 +163,7 @@ let
         else
           ''
             tar --no-same-owner \
-              ${tarDecompressFlags.${archiveType} or ""} \
+              ${tarDecompressFlags.${resolvedArchiveType} or ""} \
               ${lib.optionalString (stripComponents > 0) "--strip-components=${toString stripComponents}"} \
               -xf "${archiveDrv}" \
               -C "$extractDir"
