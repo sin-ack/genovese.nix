@@ -68,6 +68,8 @@ in
   #   (like me :).
   lib = bazelLib;
 
+  contrib = import ./contrib { inherit lib; };
+
   # --- Convenience exports of library re-instantiators ---
 
   inherit (bazelLib)

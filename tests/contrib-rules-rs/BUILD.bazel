@@ -1,0 +1,6 @@
+load(":verify.bzl", "verify_test")
+
+verify_test(
+    name = "verify",
+    cargo_toml = "@crates__cfg-if-1.0.4//:Cargo.toml",
+)

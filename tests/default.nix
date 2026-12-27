@@ -1,6 +1,7 @@
 {
   pkgs,
   genovese,
+  contrib,
   gitignoreSource,
   majorVersion,
 }:
@@ -23,6 +24,7 @@ let
       workspace,
       targets,
       repoHashes ? { },
+      materializers ? [ ],
     }:
     let
       src = mkWorkspaceSrc name workspace;
@@ -35,7 +37,12 @@ let
         src
         ;
       vendorDir = genovese.bazelVendor {
-        inherit pkgs src repoHashes;
+        inherit
+          pkgs
+          src
+          repoHashes
+          materializers
+          ;
       };
     };
 
@@ -152,5 +159,15 @@ in
     repoHashes = {
       "+opaque_ext+opaque_repo" = "sha256-IG5An4IHIPVm5ug04wP8DJCkeDAExrcTT9DmSPbPEd0=";
     };
+  };
+}
+// pkgs.lib.optionalAttrs (pkgs.lib.versionAtLeast majorVersion "9") {
+  contrib-rules-rs = mkBazelTest {
+    name = "contrib-rules-rs";
+    workspace = ./contrib-rules-rs;
+    targets = [ "//:verify" ];
+    materializers = [
+      (contrib.materializers.rules_rs { })
+    ];
   };
 }
