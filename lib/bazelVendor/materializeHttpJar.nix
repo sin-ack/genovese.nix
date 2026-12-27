@@ -1,7 +1,6 @@
 # Materializer for the Bazel built-in `http_jar` rule.
-{ pkgs }:
+{ lib }:
 let
-  inherit (pkgs) lib;
 
   repositoryCacheEntry =
     {
@@ -14,6 +13,7 @@ let
   #       `@bazel_tools//tools/build_defs/repo:http.bzl`.
   materializeHttpJar =
     {
+      pkgs,
       canonicalName,
       canonicalId,
       jarDrv,
@@ -72,6 +72,7 @@ in
 
   materialize =
     {
+      pkgs,
       fetchurl,
       canonicalName,
       getStringAttr,
@@ -115,7 +116,12 @@ in
     in
     if canMaterializePurely then
       materializeHttpJar {
-        inherit canonicalName downloadedFileName canonicalId;
+        inherit
+          pkgs
+          canonicalName
+          downloadedFileName
+          canonicalId
+          ;
         jarDrv = fetchurl {
           inherit urls;
           hash = integrity;

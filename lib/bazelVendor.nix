@@ -106,6 +106,7 @@
   #
   # The materializer function must accept an attrset with the following
   # attributes:
+  # - pkgs: The Nixpkgs package set passed to `bazelVendor`.
   # - src: The workspace source passed to `bazelVendor`.
   # - canonicalName: The canonical name of the repository.
   # - fetchurl {url, hash}: A fetchurl derivation you can use.  You should
@@ -422,9 +423,9 @@ else
 
     # --- First-Party Materializers ---
 
-    materializeHttpArchive = import ./bazelVendor/materializeHttpArchive.nix { inherit pkgs; };
-    materializeHttpFile = import ./bazelVendor/materializeHttpFile.nix { inherit pkgs; };
-    materializeHttpJar = import ./bazelVendor/materializeHttpJar.nix { inherit pkgs; };
+    materializeHttpArchive = import ./bazelVendor/materializeHttpArchive.nix { inherit lib; };
+    materializeHttpFile = import ./bazelVendor/materializeHttpFile.nix { inherit lib; };
+    materializeHttpJar = import ./bazelVendor/materializeHttpJar.nix { inherit lib; };
     # FIXME: Normalize the imports of this somehow
     materializeGitRepository = import ./bazelVendor/materializeGitRepository.nix {
       inherit
@@ -500,7 +501,7 @@ else
       in
       (import nixFile {
         inherit fileSource registrySource;
-        archiveSource = materializeHttpArchive.materializer;
+        archiveSource = args: materializeHttpArchive.materializer (args // { inherit pkgs; });
         gitSource = materializeGitRepository.materializer;
       }).modules;
 
@@ -604,7 +605,7 @@ else
       in
       if matchingMaterializer != null then
         (matchingMaterializer.materialize {
-          inherit src canonicalName;
+          inherit pkgs src canonicalName;
           fetchurl = fetchRepoUrl;
 
           inherit

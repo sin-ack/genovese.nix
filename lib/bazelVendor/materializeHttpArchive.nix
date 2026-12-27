@@ -1,7 +1,6 @@
 # Materializer for the Bazel built-in `http_archive` rule.
-{ pkgs }:
+{ lib }:
 let
-  inherit (pkgs) lib;
 
   pureNixArchiveTypes = [
     "aar"
@@ -42,6 +41,7 @@ let
   #       `@bazel_tools//tools/build_defs/repo:http.bzl`.
   materializeHttpArchive =
     {
+      pkgs,
       canonicalName,
       archiveDrv,
       archiveType ? "",
@@ -248,6 +248,7 @@ in
 
   materialize =
     {
+      pkgs,
       src,
       fetchurl,
       canonicalName,
@@ -425,6 +426,7 @@ in
       let
         materialization = materializeHttpArchive {
           inherit
+            pkgs
             canonicalName
             archiveDrv
             archiveType

@@ -1,7 +1,6 @@
 # Materializer for the Bazel built-in `http_file` rule.
-{ pkgs }:
+{ lib }:
 let
-  inherit (pkgs) lib;
 
   repositoryCacheEntry =
     {
@@ -14,6 +13,7 @@ let
   #       `@bazel_tools//tools/build_defs/repo:http.bzl`.
   materializeHttpFile =
     {
+      pkgs,
       canonicalName,
       fileDrv,
       canonicalId,
@@ -68,6 +68,7 @@ in
 
   materialize =
     {
+      pkgs,
       fetchurl,
       canonicalName,
       getBoolAttr,
@@ -114,6 +115,7 @@ in
     if canMaterializePurely then
       materializeHttpFile {
         inherit
+          pkgs
           canonicalName
           downloadedFilePath
           executable
