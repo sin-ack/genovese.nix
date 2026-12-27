@@ -89,6 +89,51 @@
   # Keep in mind that anything you include here will become a dependency of
   # *all* external repositories!
   nativeBuildInputs ? [ ],
+  # Custom materializers to use as part of vendoring.
+  #
+  # Custom materializers allow you to:
+  # - Provide a replacement for well-known Bazel repository rules to avoid a
+  #   `bazel vendor` call entirely.
+  # - Otherwise, use the information available in the repository rule attributes
+  #   to pre-warm the repository cache to reduce the number of `repoHashes`
+  #   entries required.
+  #
+  # Each materializer must be an attrset with two attributes:
+  # - matchers: A list of {label, rule} attrsets.  label must be the *canonical*
+  #   label of the .bzl file that defines the rule, and name must be the name of
+  #   the rule.
+  # - materialize: The materializer function, see below.
+  #
+  # The materializer function must accept an attrset with the following
+  # attributes:
+  # - src: The workspace source passed to `bazelVendor`.
+  # - canonicalName: The canonical name of the repository.
+  # - fetchurl {url, hash}: A fetchurl derivation you can use.  You should
+  #   prefer this over `pkgs.fetchurl` as it handles things like `%workspace%`
+  #   paths correctly.
+  # - getBoolAttr attr default: Get a repository rule attribute as a boolean.
+  # - getIntAttr attr default: Get a repository rule attribute as an integer.
+  # - getStringAttr attr: Get a repository rule attribute as a string.  Defaults
+  #     to the empty string.
+  # - getStringListAttr attr: Get a repository rule attribute as a list of
+  #     strings.  Defaults to the empty list.
+  # - getStringDictEntries attr: Get a repository rule attribute as an attrset
+  #     to strings.  Defaults to the empty attrset.
+  # - getStringListDictEntries attr: Get a repository rule attribute as an
+  #     attrset to lists of strings.  Defaults to the empty attrset.
+  # - getLabelDictEntries attr: Get a repository rule attribute as an attrset to
+  #     lists of label strings.  Defaults to the empty attrset.
+  # - labelToLocalPath label: Convert a label to a source workspace-relative
+  #     path, or null if it cannot be converted.
+  #
+  # The function must return an attrset with the following attributes:
+  # - needsBazelVendor: Whether the repository must receive a `bazel vendor`
+  #   materialization.
+  # - repositoryContents: A derivation that builds the repository contents, or
+  #   null.  If needsBazelVendor is false, this must be non-null.
+  # - repositoryCacheFiles: A list of derivations or {drv, canonicalId} attrsets
+  #   that will be materialized as part of the Bazel repository cache.
+  materializers ? [ ],
 }:
 if !builtins.pathExists "${src}/MODULE.bazel" then
   throw "Workspace does not contain a MODULE.bazel.  Make sure src points to the root of a Bzlmod workspace."
@@ -375,7 +420,7 @@ else
       else
         throw "Unknown file source type: ${type}";
 
-    # --- Materializers ---
+    # --- First-Party Materializers ---
 
     materializeHttpArchive = import ./bazelVendor/materializeHttpArchive.nix { inherit pkgs; };
     materializeHttpFile = import ./bazelVendor/materializeHttpFile.nix { inherit pkgs; };
@@ -544,17 +589,18 @@ else
           in
           if a != null then (a.labelDictUnaryValue or [ ]) else [ ];
 
-        materializers = [
+        allMaterializers = [
           materializeHttpArchive
           materializeHttpFile
           materializeHttpJar
           materializeGitRepository
-        ];
+        ]
+        ++ materializers;
 
         matchingMaterializer = lib.findFirst (
           materializer:
           lib.any (matcher: matcher.label == ruleLabel && matcher.rule == ruleName) materializer.matchers
-        ) null materializers;
+        ) null allMaterializers;
       in
       if matchingMaterializer != null then
         (matchingMaterializer.materialize {

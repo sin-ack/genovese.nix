@@ -86,7 +86,7 @@ scenarios.
   - [x] Trivial, dependency-free builds
   - [x] Bazel [Vendor Mode](https://bazel.build/external/vendor) for non-trivial builds
     - [x] Constructing vendor folder in Nix for parallel downloads and granular caching
-    - [ ] Custom materializers for well-known Bazel crates
+    - [x] Custom materializers for well-known Bazel crates
       - [ ] `rules_rs` crate hub crates
     - [ ] Tool to automatically generate and maintain `repoHashes` for easier adoption
   - [ ] Make vendoring/building extremely fast on Linux with [Horapha](https://github.com/hanwen-flow/horapha) to reuse a warm Bazel with CRIU!
