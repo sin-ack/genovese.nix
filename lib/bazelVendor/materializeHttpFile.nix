@@ -3,12 +3,20 @@
 let
   inherit (pkgs) lib;
 
+  repositoryCacheEntry =
+    {
+      drv,
+      canonicalId,
+    }:
+    if canonicalId != "" then { inherit drv canonicalId; } else drv;
+
   # NOTE: Keep this implementation's semantics in sync with `http_file` in
   #       `@bazel_tools//tools/build_defs/repo:http.bzl`.
   materializeHttpFile =
     {
       canonicalName,
       fileDrv,
+      canonicalId,
       downloadedFilePath ? "downloaded",
       executable ? false,
     }:
@@ -40,7 +48,12 @@ let
     {
       needsBazelVendor = false;
       inherit repositoryContents;
-      repositoryCacheFiles = [ ];
+      repositoryCacheFiles = [
+        (repositoryCacheEntry {
+          drv = fileDrv;
+          inherit canonicalId;
+        })
+      ];
     };
 in
 {
@@ -100,7 +113,12 @@ in
     in
     if canMaterializePurely then
       materializeHttpFile {
-        inherit canonicalName downloadedFilePath executable;
+        inherit
+          canonicalName
+          downloadedFilePath
+          executable
+          canonicalId
+          ;
         fileDrv = fetchurl {
           inherit urls;
           hash = integrity;
@@ -110,14 +128,12 @@ in
       {
         needsBazelVendor = true;
         repositoryContents = null;
-        repositoryCacheFiles = lib.optional (urls != [ ] && integrity != null) (
-          let
-            drv = pkgs.fetchurl {
-              inherit urls;
-              hash = integrity;
-            };
-          in
-          if canonicalId != "" then { inherit drv canonicalId; } else drv
-        );
+        repositoryCacheFiles = lib.optional (urls != [ ] && integrity != null) (repositoryCacheEntry {
+          inherit canonicalId;
+          drv = fetchurl {
+            inherit urls;
+            hash = integrity;
+          };
+        });
       };
 }

@@ -3,11 +3,19 @@
 let
   inherit (pkgs) lib;
 
+  repositoryCacheEntry =
+    {
+      drv,
+      canonicalId,
+    }:
+    if canonicalId != "" then { inherit drv canonicalId; } else drv;
+
   # NOTE: Keep this implementation's semantics in sync with `http_jar` in
   #       `@bazel_tools//tools/build_defs/repo:http.bzl`.
   materializeHttpJar =
     {
       canonicalName,
+      canonicalId,
       jarDrv,
       downloadedFileName ? "downloaded.jar",
     }:
@@ -44,7 +52,12 @@ let
     {
       needsBazelVendor = false;
       inherit repositoryContents;
-      repositoryCacheFiles = [ ];
+      repositoryCacheFiles = [
+        (repositoryCacheEntry {
+          drv = jarDrv;
+          inherit canonicalId;
+        })
+      ];
     };
 in
 {
@@ -89,6 +102,7 @@ in
           }
         else
           null;
+
       canonicalId = getStringAttr "canonical_id";
       netrc = getStringAttr "netrc";
       authPatterns = getStringDictEntries "auth_patterns";
@@ -101,7 +115,7 @@ in
     in
     if canMaterializePurely then
       materializeHttpJar {
-        inherit canonicalName downloadedFileName;
+        inherit canonicalName downloadedFileName canonicalId;
         jarDrv = fetchurl {
           inherit urls;
           hash = integrity;
@@ -111,14 +125,12 @@ in
       {
         needsBazelVendor = true;
         repositoryContents = null;
-        repositoryCacheFiles = lib.optional (urls != [ ] && integrity != null) (
-          let
-            drv = pkgs.fetchurl {
-              inherit urls;
-              hash = integrity;
-            };
-          in
-          if canonicalId != "" then { inherit drv canonicalId; } else drv
-        );
+        repositoryCacheFiles = lib.optional (urls != [ ] && integrity != null) (repositoryCacheEntry {
+          inherit canonicalId;
+          drv = fetchurl {
+            inherit urls;
+            hash = integrity;
+          };
+        });
       };
 }

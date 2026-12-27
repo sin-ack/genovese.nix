@@ -414,48 +414,56 @@ in
           }
         else
           drv;
+
+      repositoryCacheFiles =
+        (lib.optional (archiveDrv != null) (cacheEntry archiveDrv))
+        ++ (lib.map (f: cacheEntry f.drv) remoteFiles)
+        ++ (lib.map cacheEntry remotePatches)
+        ++ (lib.optional (remoteModuleFileDrv != null) remoteModuleFileDrv);
     in
     if canMaterializePurely then
-      materializeHttpArchive {
-        inherit
-          canonicalName
-          archiveDrv
-          archiveType
-          stripPrefix
-          stripComponents
-          addPrefix
-          remoteFiles
-          remotePatches
-          remotePatchStrip
-          remoteModuleFileDrv
-          patchStrip
-          patchArgs
-          ;
+      let
+        materialization = materializeHttpArchive {
+          inherit
+            canonicalName
+            archiveDrv
+            archiveType
+            stripPrefix
+            stripComponents
+            addPrefix
+            remoteFiles
+            remotePatches
+            remotePatchStrip
+            remoteModuleFileDrv
+            patchStrip
+            patchArgs
+            ;
 
-        buildFileDrv =
-          if buildFileContent != "" then
-            builtins.toFile "BUILD.bazel" buildFileContent
-          else if buildFileLabel != "" then
-            "${src}/${buildFileResolved}"
-          else
-            null;
+          buildFileDrv =
+            if buildFileContent != "" then
+              builtins.toFile "BUILD.bazel" buildFileContent
+            else if buildFileLabel != "" then
+              "${src}/${buildFileResolved}"
+            else
+              null;
 
-        localPatches = lib.map (subPath: "${src}/${subPath}") localPatchesResolved;
-        localFiles = lib.map (entry: {
-          inherit (entry) path;
-          pathSrc = "${src}/${entry.rel}";
-        }) localFilesResolved;
-      }
+          localPatches = lib.map (subPath: "${src}/${subPath}") localPatchesResolved;
+          localFiles = lib.map (entry: {
+            inherit (entry) path;
+            pathSrc = "${src}/${entry.rel}";
+          }) localFilesResolved;
+        };
+      in
+      (
+        materialization
+        // {
+          repositoryCacheFiles = materialization.repositoryCacheFiles ++ repositoryCacheFiles;
+        }
+      )
     else
       {
         needsBazelVendor = true;
         repositoryContents = null;
-        # FIXME: Maybe always add repositoryCacheFiles in case the same file
-        #        is requested by multiple rules?
-        repositoryCacheFiles =
-          (lib.optional (archiveDrv != null) (cacheEntry archiveDrv))
-          ++ (lib.map (f: cacheEntry f.drv) remoteFiles)
-          ++ (lib.map cacheEntry remotePatches)
-          ++ (lib.optional (remoteModuleFileDrv != null) remoteModuleFileDrv);
+        inherit repositoryCacheFiles;
       };
 }
