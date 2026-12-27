@@ -451,11 +451,7 @@ else
           '';
         };
 
-        registrySource = args: {
-          needsBazelVendor = false;
-          repositoryContents = null;
-          repositoryCacheFiles = [ ];
-        };
+        registrySource = _: null;
       in
       (import nixFile {
         inherit fileSource registrySource;
@@ -463,21 +459,8 @@ else
         gitSource = materializeGitRepository.materializer;
       }).modules;
 
-    stage1RepoCacheFiles = (
-      (lib.attrValues stage1RegistryFiles)
-      ++ stage1Sources
-      ++ (lib.concatMap (dep: dep.source.repositoryCacheFiles) stage1Deps)
-    );
-
-    stage1ModuleOverrides = lib.genAttrs' (lib.filter (
-      m: m.source.repositoryContents != null
-    ) stage1Deps) (module: lib.nameValuePair module.canonicalName module.source.repositoryContents);
-    stage1OverriddenModuleLookup = lib.listToAttrs (
-      lib.map (drv: {
-        # Discard context on the string so we can use it as a key.
-        name = builtins.unsafeDiscardStringContext (toString drv);
-        value = drv;
-      }) (lib.attrValues stage1ModuleOverrides)
+    stage1RepoSpecs = lib.genAttrs' (lib.filter (dep: dep.source != null) stage1Deps) (
+      dep: lib.nameValuePair dep.canonicalName dep.source
     );
 
     # --- Stage 2 ---
@@ -561,65 +544,44 @@ else
           in
           if a != null then (a.labelDictUnaryValue or [ ]) else [ ];
 
-        existingMaterializedOverrideForRepo =
-          let
-            pathAttr = getRepoAttr "path";
-          in
-          if
-            (ruleName == "local_repository")
-            && (ruleLabel == "" || ruleLabel == "@@bazel_tools//tools/build_defs/repo:local.bzl")
-            && pathAttr != null
-          then
-            stage1OverriddenModuleLookup.${pathAttr.stringValue} or null
-          else
-            null;
-
         materializers = [
           materializeHttpArchive
           materializeHttpFile
           materializeHttpJar
           materializeGitRepository
         ];
-      in
-      if existingMaterializedOverrideForRepo != null then
-        {
-          needsBazelVendor = false;
-          repositoryContents = existingMaterializedOverrideForRepo;
-          repositoryCacheFiles = [ ];
-        }
-      else
-        let
-          matchingMaterializer = lib.findFirst (
-            materializer:
-            lib.any (matcher: matcher.label == ruleLabel && matcher.rule == ruleName) materializer.matchers
-          ) null materializers;
-        in
-        if matchingMaterializer != null then
-          (matchingMaterializer.materialize {
-            inherit src canonicalName;
-            fetchurl = fetchRepoUrl;
 
-            inherit
-              getBoolAttr
-              getIntAttr
-              getStringAttr
-              getStringListAttr
-              getStringDictEntries
-              getStringListDictEntries
-              getLabelDictEntries
-              labelToLocalPath
-              ;
-          })
-        # TODO: It may be possible to infer ctx.download-only rules like `rules_python`'s
-        #       `python_repository` through the `integrity` and `url` attributes, but
-        #       a potential false positive risk is too high.  Perhaps look into inferring
-        #       them later.
-        else
-          {
-            needsBazelVendor = true;
-            repositoryContents = null;
-            repositoryCacheFiles = [ ];
-          };
+        matchingMaterializer = lib.findFirst (
+          materializer:
+          lib.any (matcher: matcher.label == ruleLabel && matcher.rule == ruleName) materializer.matchers
+        ) null materializers;
+      in
+      if matchingMaterializer != null then
+        (matchingMaterializer.materialize {
+          inherit src canonicalName;
+          fetchurl = fetchRepoUrl;
+
+          inherit
+            getBoolAttr
+            getIntAttr
+            getStringAttr
+            getStringListAttr
+            getStringDictEntries
+            getStringListDictEntries
+            getLabelDictEntries
+            labelToLocalPath
+            ;
+        })
+      # TODO: It may be possible to infer ctx.download-only rules like `rules_python`'s
+      #       `python_repository` through the `integrity` and `url` attributes, but
+      #       a potential false positive risk is too high.  Perhaps look into inferring
+      #       them later.
+      else
+        {
+          needsBazelVendor = true;
+          repositoryContents = null;
+          repositoryCacheFiles = [ ];
+        };
 
     parseRepoSpecsFile =
       file:
@@ -666,19 +628,15 @@ else
                 name,
                 spec,
               }:
-              if !spec.needsBazelVendor then
-                {
-                  inherit (acc) repositoryCacheFiles reposToMaterialize;
-                  vendorRepos = acc.vendorRepos // {
+              {
+                repositoryCacheFiles = acc.repositoryCacheFiles ++ spec.repositoryCacheFiles;
+                vendorRepos =
+                  acc.vendorRepos
+                  // lib.optionalAttrs (!spec.needsBazelVendor && spec.repositoryContents != null) {
                     ${name} = spec.repositoryContents;
                   };
-                }
-              else
-                {
-                  inherit (acc) vendorRepos;
-                  repositoryCacheFiles = acc.repositoryCacheFiles ++ spec.repositoryCacheFiles;
-                  reposToMaterialize = acc.reposToMaterialize ++ [ name ];
-                }
+                reposToMaterialize = acc.reposToMaterialize ++ lib.optional spec.needsBazelVendor name;
+              }
             )
             {
               repositoryCacheFiles = baseRepositoryCacheFiles;
@@ -982,25 +940,19 @@ else
 
     # Since we already know that any repository that is part of `repoHashes`/
     # `perSystemRepoHashes` will be requested at some point by a build attempt,
-    # eagerly materialize them.  This usually cuts a significant chunk of build
-    # attempts during fixpointing.
-    eagerRepoHashNames = lib.filter (name: !(stage1ModuleOverrides ? ${name})) (
-      builtins.attrNames effectiveRepoHashes
-    );
-    stage1RepositoryCache = mkRepositoryCache "bzlmod-stage1-repo-cache" stage1RepoCacheFiles;
-    stage1VendorDir = mkVendorDir "bzlmod-stage1-vendor-dir" stage1ModuleOverrides;
-    eagerRepoHashVendorRepos = lib.genAttrs eagerRepoHashNames (
-      canonicalName:
-      materializeVendorDir {
-        inherit canonicalName;
-        repositoryCache = stage1RepositoryCache;
-        vendorDir = stage1VendorDir;
-      }
-    );
+    # eagerly materialize them in addition to the Stage 1 repositories.  This
+    # usually cuts a significant chunk of build attempts during fixpointing.
+    stage1Materializations = materializeManyRepos {
+      canonicalNames = lib.unique (
+        (lib.attrNames stage1RepoSpecs) ++ (builtins.attrNames effectiveRepoHashes)
+      );
+      baseRepositoryCacheFiles = (lib.attrValues stage1RegistryFiles) ++ stage1Sources;
+      baseVendorRepos = { };
+      discoveredRepoSpecs = stage1RepoSpecs;
+    };
   in
   stage2FixpointLayer {
     attempt = 1;
-    repositoryCacheFiles = stage1RepoCacheFiles;
-    vendorRepos = stage1ModuleOverrides // eagerRepoHashVendorRepos;
+    inherit (stage1Materializations) repositoryCacheFiles vendorRepos;
     discoveredRepoSpecs = { };
   }
