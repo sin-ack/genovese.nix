@@ -110,8 +110,8 @@ let
   };
   bazelRun = import ./bazelRun.nix { inherit bazelBuild; };
 
-  bazelVendor = import ./bazelVendor.nix {
-    inherit mkBazelDerivation mkTools;
+  bazelVendor = import ./bazelVendor {
+    inherit lib mkBazelDerivation mkTools;
     commonBazelStartupArgs = bazelStartupArgs;
     commonBazelCommonArgs = bazelCommonArgs;
     commonBazelBuildArgs = bazelBuildArgs;

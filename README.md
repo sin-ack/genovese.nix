@@ -252,7 +252,7 @@ features:
 
 To make incrementality possible, without resorting to a churning lock file and
 keeping Bazel as the source of truth, genovese.nix employs the following
-approach (more details available in `lib/bazelVendor.nix`):
+approach (more details available in `lib/bazelVendor/default.nix`):
 
 - We first collect all Bazel modules that the root module depends on and make
   them available to `bazel`, which gives us a good "starting guess" on the
@@ -309,7 +309,8 @@ genovese.lib.bazelBuild {
 ```
 
 To implement your own materializer, please consult the documentation of
-`materializers` in [`lib/bazelVendor.nix`](./lib/bazelVendor.nix).
+`materializers` in
+[`lib/bazelVendor/default.nix`](./lib/bazelVendor/default.nix).
 
 ## License
 
