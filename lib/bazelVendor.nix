@@ -452,16 +452,14 @@ else
         };
 
         registrySource = args: {
+          needsBazelVendor = false;
+          repositoryContents = null;
           repositoryCacheFiles = [ ];
-          moduleOverride = null;
         };
       in
       (import nixFile {
         inherit fileSource registrySource;
-        archiveSource = args: {
-          repositoryCacheFiles = [ ];
-          moduleOverride = materializeHttpArchive.materializer args;
-        };
+        archiveSource = materializeHttpArchive.materializer;
         gitSource = materializeGitRepository.materializer;
       }).modules;
 
@@ -472,8 +470,8 @@ else
     );
 
     stage1ModuleOverrides = lib.genAttrs' (lib.filter (
-      m: m.source.moduleOverride != null
-    ) stage1Deps) (module: lib.nameValuePair module.canonicalName module.source.moduleOverride);
+      m: m.source.repositoryContents != null
+    ) stage1Deps) (module: lib.nameValuePair module.canonicalName module.source.repositoryContents);
     stage1OverriddenModuleLookup = lib.listToAttrs (
       lib.map (drv: {
         # Discard context on the string so we can use it as a key.

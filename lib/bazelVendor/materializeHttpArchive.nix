@@ -136,98 +136,104 @@ let
       cleanStripPrefix = lib.removeSuffix "/" (lib.removePrefix "/" stripPrefix);
       cleanAddPrefix = lib.removeSuffix "/" (lib.removePrefix "/" addPrefix);
       effectivePatchArgs = [ "-p${toString patchStrip}" ] ++ patchArgs;
-    in
-    pkgs.stdenvNoCC.mkDerivation {
-      name = "bzlmod-http-archive-${lib.strings.sanitizeDerivationName canonicalName}";
 
-      nativeBuildInputs =
-        (unpackTools.${resolvedArchiveType} or [ ])
-        ++ (lib.optional needPatch pkgs.pkgsBuildBuild.gnupatch);
+      repositoryContents = pkgs.stdenvNoCC.mkDerivation {
+        name = "bzlmod-http-archive-${lib.strings.sanitizeDerivationName canonicalName}";
 
-      phases = [ "installPhase" ];
-      installPhase = ''
-        runHook preInstall
+        nativeBuildInputs =
+          (unpackTools.${resolvedArchiveType} or [ ])
+          ++ (lib.optional needPatch pkgs.pkgsBuildBuild.gnupatch);
 
-        extractDir="$TMPDIR/extract"
-        mkdir -p "$extractDir"
-      ''
-      + (
-        if isZip then
-          ''
-            rc=0
-            unzip -q "${archiveDrv}" -d "$extractDir" || rc=$?
-            if (( rc != 0 && rc != 1 )); then
-              exit "$rc"
+        phases = [ "installPhase" ];
+        installPhase = ''
+          runHook preInstall
+
+          extractDir="$TMPDIR/extract"
+          mkdir -p "$extractDir"
+        ''
+        + (
+          if isZip then
+            ''
+              rc=0
+              unzip -q "${archiveDrv}" -d "$extractDir" || rc=$?
+              if (( rc != 0 && rc != 1 )); then
+                exit "$rc"
+              fi
+            ''
+          else
+            ''
+              tar --no-same-owner \
+                ${tarDecompressFlags.${resolvedArchiveType} or ""} \
+                ${lib.optionalString (stripComponents > 0) "--strip-components=${toString stripComponents}"} \
+                -xf "${archiveDrv}" \
+                -C "$extractDir"
+            ''
+        )
+        + ''
+          chmod -R u+w "$extractDir"
+
+          destDir="$out${lib.optionalString (cleanAddPrefix != "") "/${cleanAddPrefix}"}"
+          mkdir -p "$destDir"
+
+          if [[ -n "${cleanStripPrefix}" ]]; then
+            if ! [[ -d "$extractDir/${cleanStripPrefix}" ]]; then
+              echo "Archive for @@${canonicalName} does not have directory '${cleanStripPrefix}' specified for strip_prefix" >&2
+              exit 1
             fi
-          ''
-        else
-          ''
-            tar --no-same-owner \
-              ${tarDecompressFlags.${resolvedArchiveType} or ""} \
-              ${lib.optionalString (stripComponents > 0) "--strip-components=${toString stripComponents}"} \
-              -xf "${archiveDrv}" \
-              -C "$extractDir"
-          ''
-      )
-      + ''
-        chmod -R u+w "$extractDir"
-
-        destDir="$out${lib.optionalString (cleanAddPrefix != "") "/${cleanAddPrefix}"}"
-        mkdir -p "$destDir"
-
-        if [[ -n "${cleanStripPrefix}" ]]; then
-          if ! [[ -d "$extractDir/${cleanStripPrefix}" ]]; then
-            echo "Archive for @@${canonicalName} does not have directory '${cleanStripPrefix}' specified for strip_prefix" >&2
-            exit 1
+            cp -a "$extractDir/${cleanStripPrefix}/." "$destDir/"
+          else
+            cp -a "$extractDir/." "$destDir/"
           fi
-          cp -a "$extractDir/${cleanStripPrefix}/." "$destDir/"
-        else
-          cp -a "$extractDir/." "$destDir/"
-        fi
-      ''
-      + (lib.optionalString (buildFileDrv != null) ''
-        rm -f "$out/BUILD.bazel"
-        cp --no-preserve=mode "${buildFileDrv}" "$out/BUILD.bazel"
-      '')
-      + (lib.concatMapStrings (f: ''
-        mkdir -p "$(dirname "$out/${f.path}")"
-        rm -f "$out/${f.path}"
-        cp --no-preserve=mode "${f.drv}" "$out/${f.path}"
-        chmod +x "$out/${f.path}"
-      '') remoteFiles)
-      + (lib.optionalString (remotePatches != [ ]) ''
-        (
-          cd "$out"
-          for patchFile in ${lib.escapeShellArgs remotePatches}; do
-            patch --no-backup-if-mismatch -p${toString remotePatchStrip} < "$patchFile"
-          done
-        )
-      '')
-      + (lib.optionalString (remoteModuleFileDrv != null) ''
-        rm -f "$out/MODULE.bazel"
-        cp --no-preserve=mode "${remoteModuleFileDrv}" "$out/MODULE.bazel"
-      '')
-      + (lib.optionalString (localPatches != [ ]) ''
-        (
-          cd "$out"
-          for patchFile in ${lib.escapeShellArgs localPatches}; do
-            patch --no-backup-if-mismatch ${lib.escapeShellArgs effectivePatchArgs} < "$patchFile"
-          done
-        )
-      '')
-      + (lib.concatMapStrings (f: ''
-        mkdir -p "$(dirname "$out/${f.path}")"
-        rm -f "$out/${f.path}"
-        cp "${f.pathSrc}" "$out/${f.path}"
-        chmod u+w "$out/${f.path}"
-      '') localFiles)
-      + ''
-        if [[ ! -e "$out/MODULE.bazel" && ! -e "$out/REPO.bazel" && ! -e "$out/WORKSPACE" && ! -e "$out/WORKSPACE.bazel" ]]; then
-          touch "$out/REPO.bazel"
-        fi
+        ''
+        + (lib.optionalString (buildFileDrv != null) ''
+          rm -f "$out/BUILD.bazel"
+          cp --no-preserve=mode "${buildFileDrv}" "$out/BUILD.bazel"
+        '')
+        + (lib.concatMapStrings (f: ''
+          mkdir -p "$(dirname "$out/${f.path}")"
+          rm -f "$out/${f.path}"
+          cp --no-preserve=mode "${f.drv}" "$out/${f.path}"
+          chmod +x "$out/${f.path}"
+        '') remoteFiles)
+        + (lib.optionalString (remotePatches != [ ]) ''
+          (
+            cd "$out"
+            for patchFile in ${lib.escapeShellArgs remotePatches}; do
+              patch --no-backup-if-mismatch -p${toString remotePatchStrip} < "$patchFile"
+            done
+          )
+        '')
+        + (lib.optionalString (remoteModuleFileDrv != null) ''
+          rm -f "$out/MODULE.bazel"
+          cp --no-preserve=mode "${remoteModuleFileDrv}" "$out/MODULE.bazel"
+        '')
+        + (lib.optionalString (localPatches != [ ]) ''
+          (
+            cd "$out"
+            for patchFile in ${lib.escapeShellArgs localPatches}; do
+              patch --no-backup-if-mismatch ${lib.escapeShellArgs effectivePatchArgs} < "$patchFile"
+            done
+          )
+        '')
+        + (lib.concatMapStrings (f: ''
+          mkdir -p "$(dirname "$out/${f.path}")"
+          rm -f "$out/${f.path}"
+          cp "${f.pathSrc}" "$out/${f.path}"
+          chmod u+w "$out/${f.path}"
+        '') localFiles)
+        + ''
+          if [[ ! -e "$out/MODULE.bazel" && ! -e "$out/REPO.bazel" && ! -e "$out/WORKSPACE" && ! -e "$out/WORKSPACE.bazel" ]]; then
+            touch "$out/REPO.bazel"
+          fi
 
-        runHook postInstall
-      '';
+          runHook postInstall
+        '';
+      };
+    in
+    {
+      needsBazelVendor = false;
+      inherit repositoryContents;
+      repositoryCacheFiles = [ ];
     };
 in
 {
@@ -410,39 +416,35 @@ in
           drv;
     in
     if canMaterializePurely then
-      {
-        needsBazelVendor = false;
-        repositoryCacheFiles = [ ];
-        repositoryContents = materializeHttpArchive {
-          inherit
-            canonicalName
-            archiveDrv
-            archiveType
-            stripPrefix
-            stripComponents
-            addPrefix
-            remoteFiles
-            remotePatches
-            remotePatchStrip
-            remoteModuleFileDrv
-            patchStrip
-            patchArgs
-            ;
+      materializeHttpArchive {
+        inherit
+          canonicalName
+          archiveDrv
+          archiveType
+          stripPrefix
+          stripComponents
+          addPrefix
+          remoteFiles
+          remotePatches
+          remotePatchStrip
+          remoteModuleFileDrv
+          patchStrip
+          patchArgs
+          ;
 
-          buildFileDrv =
-            if buildFileContent != "" then
-              builtins.toFile "BUILD.bazel" buildFileContent
-            else if buildFileLabel != "" then
-              "${src}/${buildFileResolved}"
-            else
-              null;
+        buildFileDrv =
+          if buildFileContent != "" then
+            builtins.toFile "BUILD.bazel" buildFileContent
+          else if buildFileLabel != "" then
+            "${src}/${buildFileResolved}"
+          else
+            null;
 
-          localPatches = lib.map (subPath: "${src}/${subPath}") localPatchesResolved;
-          localFiles = lib.map (entry: {
-            inherit (entry) path;
-            pathSrc = "${src}/${entry.rel}";
-          }) localFilesResolved;
-        };
+        localPatches = lib.map (subPath: "${src}/${subPath}") localPatchesResolved;
+        localFiles = lib.map (entry: {
+          inherit (entry) path;
+          pathSrc = "${src}/${entry.rel}";
+        }) localFilesResolved;
       }
     else
       {

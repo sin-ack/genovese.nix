@@ -118,8 +118,9 @@ let
       };
     in
     {
+      needsBazelVendor = false;
+      repositoryContents = processedSource;
       repositoryCacheFiles = [ ];
-      moduleOverride = processedSource;
     };
 in
 {
@@ -162,47 +163,42 @@ in
     if commit == "" then
       throw "Repo @@${canonicalName} is a git_repository without a pinned `commit` attribute.  genovese.nix requires `commit` pins."
     else
-      {
-        needsBazelVendor = false;
-        repositoryContents =
-          (materializeGitRepository (
-            {
-              inherit
-                remote
-                commit
-                initSubmodules
-                recursiveInitSubmodules
-                patchArgs
-                patchCmds
-                remotePatchStrip
-                ;
-              patches = lib.map (p: {
-                type = "local";
-                label = p;
-              }) patchLabels;
-              remotePatches = lib.map (e: {
-                type = "remote";
-                urls = [ e.key ];
-                hash = e.value;
-              }) remotePatchEntries;
-            }
-            // lib.optionalAttrs (stripPrefix != "") { inherit stripPrefix; }
-            // lib.optionalAttrs (addPrefix != "") { inherit addPrefix; }
-            // lib.optionalAttrs (patchTool != "") { inherit patchTool; }
-            // lib.optionalAttrs (sparseCheckout != [ ]) { inherit sparseCheckout; }
-            // lib.optionalAttrs (buildFileContent != "") {
-              buildFile = {
-                type = "inline";
-                content = buildFileContent;
-              };
-            }
-            // lib.optionalAttrs (buildFileContent == "" && buildFileLabel != "") {
-              buildFile = {
-                type = "local";
-                label = buildFileLabel;
-              };
-            }
-          )).moduleOverride;
-        repositoryCacheFiles = [ ];
-      };
+      materializeGitRepository (
+        {
+          inherit
+            remote
+            commit
+            initSubmodules
+            recursiveInitSubmodules
+            patchArgs
+            patchCmds
+            remotePatchStrip
+            ;
+          patches = lib.map (p: {
+            type = "local";
+            label = p;
+          }) patchLabels;
+          remotePatches = lib.map (e: {
+            type = "remote";
+            urls = [ e.key ];
+            hash = e.value;
+          }) remotePatchEntries;
+        }
+        // lib.optionalAttrs (stripPrefix != "") { inherit stripPrefix; }
+        // lib.optionalAttrs (addPrefix != "") { inherit addPrefix; }
+        // lib.optionalAttrs (patchTool != "") { inherit patchTool; }
+        // lib.optionalAttrs (sparseCheckout != [ ]) { inherit sparseCheckout; }
+        // lib.optionalAttrs (buildFileContent != "") {
+          buildFile = {
+            type = "inline";
+            content = buildFileContent;
+          };
+        }
+        // lib.optionalAttrs (buildFileContent == "" && buildFileLabel != "") {
+          buildFile = {
+            type = "local";
+            label = buildFileLabel;
+          };
+        }
+      );
 }

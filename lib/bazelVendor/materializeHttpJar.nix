@@ -32,13 +32,20 @@ let
       workspaceContent = ''
         workspace(name = ${builtins.toJSON canonicalName})
       '';
+      repositoryContents =
+        pkgs.runCommand "bzlmod-http-jar-${lib.strings.sanitizeDerivationName canonicalName}" { }
+          ''
+            mkdir -p "$out/jar"
+            cp --no-preserve=mode "${jarDrv}" "$out/jar/${downloadedFileName}"
+            cp "${builtins.toFile "WORKSPACE" workspaceContent}" "$out/WORKSPACE"
+            cp "${builtins.toFile "BUILD" buildContent}" "$out/jar/BUILD"
+          '';
     in
-    pkgs.runCommand "bzlmod-http-jar-${lib.strings.sanitizeDerivationName canonicalName}" { } ''
-      mkdir -p "$out/jar"
-      cp --no-preserve=mode "${jarDrv}" "$out/jar/${downloadedFileName}"
-      cp "${builtins.toFile "WORKSPACE" workspaceContent}" "$out/WORKSPACE"
-      cp "${builtins.toFile "BUILD" buildContent}" "$out/jar/BUILD"
-    '';
+    {
+      needsBazelVendor = false;
+      inherit repositoryContents;
+      repositoryCacheFiles = [ ];
+    };
 in
 {
   matchers = [
@@ -93,16 +100,12 @@ in
       canMaterializePurely = urls != [ ] && integrity != null && netrc == "" && authPatterns == [ ];
     in
     if canMaterializePurely then
-      {
-        needsBazelVendor = false;
-        repositoryContents = materializeHttpJar {
-          inherit canonicalName downloadedFileName;
-          jarDrv = fetchurl {
-            inherit urls;
-            hash = integrity;
-          };
+      materializeHttpJar {
+        inherit canonicalName downloadedFileName;
+        jarDrv = fetchurl {
+          inherit urls;
+          hash = integrity;
         };
-        repositoryCacheFiles = [ ];
       }
     else
       {

@@ -26,15 +26,22 @@ let
       workspaceContent = ''
         workspace(name = ${builtins.toJSON canonicalName})
       '';
+      repositoryContents =
+        pkgs.runCommand "bzlmod-http-file-${lib.strings.sanitizeDerivationName canonicalName}" { }
+          ''
+            mkdir -p "$out/file"
+            mkdir -p "$(dirname "$out/file/${downloadedFilePath}")"
+            cp --no-preserve=mode "${fileDrv}" "$out/file/${downloadedFilePath}"
+            ${lib.optionalString executable ''chmod +x "$out/file/${downloadedFilePath}"''}
+            cp "${builtins.toFile "WORKSPACE" workspaceContent}" "$out/WORKSPACE"
+            cp "${builtins.toFile "BUILD" buildContent}" "$out/file/BUILD"
+          '';
     in
-    pkgs.runCommand "bzlmod-http-file-${lib.strings.sanitizeDerivationName canonicalName}" { } ''
-      mkdir -p "$out/file"
-      mkdir -p "$(dirname "$out/file/${downloadedFilePath}")"
-      cp --no-preserve=mode "${fileDrv}" "$out/file/${downloadedFilePath}"
-      ${lib.optionalString executable ''chmod +x "$out/file/${downloadedFilePath}"''}
-      cp "${builtins.toFile "WORKSPACE" workspaceContent}" "$out/WORKSPACE"
-      cp "${builtins.toFile "BUILD" buildContent}" "$out/file/BUILD"
-    '';
+    {
+      needsBazelVendor = false;
+      inherit repositoryContents;
+      repositoryCacheFiles = [ ];
+    };
 in
 {
   matchers = [
@@ -92,16 +99,12 @@ in
       canMaterializePurely = urls != [ ] && integrity != null && netrc == "" && authPatterns == [ ];
     in
     if canMaterializePurely then
-      {
-        needsBazelVendor = false;
-        repositoryContents = materializeHttpFile {
-          inherit canonicalName downloadedFilePath executable;
-          fileDrv = fetchurl {
-            inherit urls;
-            hash = integrity;
-          };
+      materializeHttpFile {
+        inherit canonicalName downloadedFilePath executable;
+        fileDrv = fetchurl {
+          inherit urls;
+          hash = integrity;
         };
-        repositoryCacheFiles = [ ];
       }
     else
       {
