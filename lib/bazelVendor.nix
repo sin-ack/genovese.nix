@@ -643,10 +643,6 @@ else
             labelToLocalPath
             ;
         })
-      # TODO: It may be possible to infer ctx.download-only rules like `rules_python`'s
-      #       `python_repository` through the `integrity` and `url` attributes, but
-      #       a potential false positive risk is too high.  Perhaps look into inferring
-      #       them later.
       else
         {
           needsBazelVendor = true;
