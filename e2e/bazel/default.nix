@@ -24,7 +24,7 @@ let
   ]
   ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
-g.bazelBuild {
+g.lib.bazelBuild {
   name = "bazel";
   inherit pkgs src;
   target = "//src:bazel";
@@ -36,7 +36,7 @@ g.bazelBuild {
   ];
   nativeBuildInputs = commonNativeBuildInputs;
   buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.stdenv.cc.cc.lib ];
-  vendorDir = g.bazelVendor {
+  vendorDir = g.lib.bazelVendor {
     inherit pkgs src;
     targets = [ "//src:bazel" ];
     nativeBuildInputs = commonNativeBuildInputs;

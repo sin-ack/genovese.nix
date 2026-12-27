@@ -24,10 +24,10 @@ let
     "//tests:versions_tests"
   ];
 in
-genovese.bazelTest {
+genovese.lib.bazelTest {
   name = "bazel-skylib-tests";
   inherit pkgs src targets;
-  vendorDir = genovese.bazelVendor {
+  vendorDir = genovese.lib.bazelVendor {
     inherit pkgs src targets;
   };
 }

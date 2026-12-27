@@ -20,14 +20,14 @@ let
   ]
   ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
-g.bazelBuild {
+g.lib.bazelBuild {
   name = "jsonnet";
   inherit pkgs src;
   target = "//cmd:jsonnet";
   meta.mainProgram = "jsonnet";
   nativeBuildInputs = commonNativeBuildInputs;
   buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.stdenv.cc.cc.lib ];
-  vendorDir = g.bazelVendor {
+  vendorDir = g.lib.bazelVendor {
     inherit pkgs src;
     targets = [ "//cmd:jsonnet" ];
     nativeBuildInputs = commonNativeBuildInputs;

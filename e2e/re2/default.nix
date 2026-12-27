@@ -29,7 +29,7 @@ let
   ]
   ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
-genovese.bazelTest {
+genovese.lib.bazelTest {
   name = "re2-tests";
   inherit pkgs src targets;
   # Clang header module checking rejects re2's transitive absl includes on
@@ -39,7 +39,7 @@ genovese.bazelTest {
     "--host_features=-layering_check"
   ];
   nativeBuildInputs = commonNativeBuildInputs;
-  vendorDir = genovese.bazelVendor {
+  vendorDir = genovese.lib.bazelVendor {
     inherit pkgs src targets;
     nativeBuildInputs = commonNativeBuildInputs;
   };

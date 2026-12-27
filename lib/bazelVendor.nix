@@ -266,7 +266,7 @@ else
                 echo "  "'`perSystemRepoHashes."${pkgs.stdenv.buildPlatform.system}"`'" if platform-specific)" >&2
                 echo "  to enable network access for this derivation:" >&2
                 echo >&2
-                echo "      genovese.bazelVendor {" >&2
+                echo "      genovese.lib.bazelVendor {" >&2
                 echo "        # ..." >&2
                 echo "        repoHashes = {" >&2
                 echo "          \"${canonicalName}\" = lib.fakeHash;" >&2

@@ -28,7 +28,7 @@ let
   ]
   ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
-genovese.bazelTest {
+genovese.lib.bazelTest {
   name = "abseil-cpp-tests";
   inherit pkgs src targets;
   # Clang 22's resource-dir headers (arm_acle.h, arm_neon.h) on Nixpkgs Darwin
@@ -41,7 +41,7 @@ genovese.bazelTest {
     "--host_copt=-mmacosx-version-min=14.0"
   ];
   nativeBuildInputs = commonNativeBuildInputs;
-  vendorDir = genovese.bazelVendor {
+  vendorDir = genovese.lib.bazelVendor {
     inherit pkgs src targets;
     nativeBuildInputs = commonNativeBuildInputs;
   };

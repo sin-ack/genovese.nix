@@ -31,7 +31,7 @@
       };
     in
     {
-      inherit (genovese) versions lib contrib;
+      lib = genovese;
 
       # For convenience, this library also exports all the Bazel versions it
       # knows about as ready-to-use derivations.  It is however still recommended
@@ -54,7 +54,6 @@
             suite = import ./tests {
               inherit pkgs majorVersion;
               inherit (gitignoreSrc) gitignoreSource;
-              inherit (genovese) contrib;
               genovese = genovese.fromBazelVersion fullVersion;
             };
           in
@@ -66,7 +65,7 @@
         buildSystem:
         import ./e2e {
           pkgs = pkgsForBuild.${buildSystem};
-          genovese = genovese.lib;
+          inherit genovese;
         }
       );
 

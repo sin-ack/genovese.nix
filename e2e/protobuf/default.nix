@@ -25,7 +25,7 @@ let
   ]
   ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
-genovese.bazelBuild {
+genovese.lib.bazelBuild {
   name = "protoc";
   inherit pkgs src;
   target = "//:protoc";
@@ -42,7 +42,7 @@ genovese.bazelBuild {
   ];
   nativeBuildInputs = commonNativeBuildInputs;
   buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.stdenv.cc.cc.lib ];
-  vendorDir = genovese.bazelVendor {
+  vendorDir = genovese.lib.bazelVendor {
     inherit pkgs src;
     targets = [ "//:protoc" ];
     nativeBuildInputs = commonNativeBuildInputs;

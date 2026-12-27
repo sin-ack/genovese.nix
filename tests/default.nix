@@ -1,7 +1,6 @@
 {
   pkgs,
   genovese,
-  contrib,
   gitignoreSource,
   majorVersion,
 }:
@@ -29,14 +28,14 @@ let
     let
       src = mkWorkspaceSrc name workspace;
     in
-    genovese.bazelTest {
+    genovese.lib.bazelTest {
       inherit
         pkgs
         name
         targets
         src
         ;
-      vendorDir = genovese.bazelVendor {
+      vendorDir = genovese.lib.bazelVendor {
         inherit
           pkgs
           src
@@ -55,14 +54,14 @@ let
     let
       src = mkWorkspaceSrc name workspace;
     in
-    genovese.bazelBuild {
+    genovese.lib.bazelBuild {
       inherit
         pkgs
         name
         target
         src
         ;
-      vendorDir = genovese.bazelVendor {
+      vendorDir = genovese.lib.bazelVendor {
         inherit pkgs src;
         targets = [ target ];
       };
@@ -78,7 +77,7 @@ let
     let
       src = mkWorkspaceSrc name workspace;
     in
-    genovese.bazelRun {
+    genovese.lib.bazelRun {
       inherit
         pkgs
         name
@@ -86,7 +85,7 @@ let
         args
         src
         ;
-      vendorDir = genovese.bazelVendor {
+      vendorDir = genovese.lib.bazelVendor {
         inherit pkgs src;
       };
     };
@@ -167,7 +166,7 @@ in
     workspace = ./contrib-rules-rs;
     targets = [ "//:verify" ];
     materializers = [
-      (contrib.materializers.rules_rs { })
+      (genovese.contrib.materializers.rules_rs { })
     ];
   };
 }

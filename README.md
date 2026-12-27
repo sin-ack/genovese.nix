@@ -158,7 +158,7 @@ Currently, all versions of Bazel 8 and 9 are supported.
        packages = forAllSystems (system: let
            pkgs = pkgsFor system;
          in {
-           my-package = genovese.bazelBuild {
+           my-package = genovese.lib.bazelBuild {
              inherit pkgs src;
 
              pname = "my-package";
@@ -175,7 +175,7 @@ Currently, all versions of Bazel 8 and 9 are supported.
              # derivations to make things easier.  By default, the vendor
              # directory is configured to build all targets in the main
              # repository (change this with `targets`).
-             vendorDir = genovese.bazelVendor {
+             vendorDir = genovese.lib.bazelVendor {
                # Tip: If your vendor directory rebuilds too often, try
                # minimizing `src` to only build-relevant files.
                inherit pkgs src;
