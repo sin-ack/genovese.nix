@@ -51,6 +51,21 @@
   # complete, any target in this list will be buildable in a Bazel derivation.
   # Defaults to all targets in the root repository.
   targets ? [ "//..." ],
+  # Extra startup arguments to pass to Bazel.  This should be a list of strings.
+  # These will be passed to every Bazel invocation.
+  bazelStartupArgs ? [ ],
+  # Extra arguments to pass to Bazel.  This should be a list of strings.
+  # These will be passed to every Bazel invocation.
+  #
+  # It is recommended to use this for arguments that are not specific to the
+  # build command over arguments like `bazelBuildArgs`, because if those
+  # arguments change the target platform, subsequent builds may fail with
+  # missing repositories.
+  bazelCommonArgs ? [ ],
+  # Extra build arguments to pass to Bazel when building the target.  This
+  # should be a list of strings.  These will only be passed to the Bazel build
+  # invocation during build attempts.
+  bazelBuildArgs ? [ ],
   # Maximum number of attempts to try fixpointing for before giving up.  Most
   # fixpoints should not take more than a couple attempts, but this is a
   # safeguard against infinite looping.
@@ -148,6 +163,10 @@ else
   let
     inherit (pkgs) lib;
     inherit (mkTools { inherit pkgs; }) bzlmodDeps;
+
+    startupArgs = lib.escapeShellArgs bazelStartupArgs;
+    commonArgs = lib.escapeShellArgs bazelCommonArgs;
+    buildArgs = lib.escapeShellArgs bazelBuildArgs;
 
     effectiveRepoHashes =
       repoHashes // (perSystemRepoHashes.${pkgs.stdenv.buildPlatform.system} or { });
@@ -247,9 +266,10 @@ else
           buildPhase = ''
             runHook preBuild
 
-            if ! bazel --noworkspace_rc --batch \
+            if ! bazel ${startupArgs} --noworkspace_rc --batch \
                   --host_jvm_args=-XX:ActiveProcessorCount=2 \
                   vendor \
+                  ${commonArgs} \
                   --jobs=2 \
                   --loading_phase_threads=2 \
                   --repo=@@${canonicalName} \
@@ -754,7 +774,9 @@ else
               runHook preInstall
 
               mkdir -p "$out"
-              if bazel build ${lib.concatStringsSep " " targets} \
+              if bazel ${startupArgs} build ${lib.concatStringsSep " " targets} \
+                ${commonArgs} \
+                ${buildArgs} \
                 --nobuild \
                 --keep_going \
                 --experimental_repository_downloader_retries=0 \
@@ -772,7 +794,7 @@ else
                 shopt -s nullglob
                 unvendored_repos=()
                 unvendored_args=()
-                for entry in "$(bazel info output_base)"/external/*; do
+                for entry in "$(bazel ${startupArgs} info output_base)"/external/*; do
                   repo_name="$(basename "$entry")"
                   if ! [[ -d "$entry" ]] || [[ "$repo_name" = "bazel_tools" ]] || [[ "$repo_name" = "_main" ]]; then
                     continue
@@ -785,7 +807,8 @@ else
                 done
 
                 if (( ''${#unvendored_args[@]} > 0 )); then
-                  bazel vendor \
+                  bazel ${startupArgs} vendor \
+                    ${commonArgs} \
                     --experimental_repository_downloader_retries=0 \
                     "''${unvendored_args[@]}"
                 fi
@@ -814,7 +837,8 @@ else
               : > "$TMPDIR/repo-definitions.dump"
               : > "$out/repo-specs.json"
               if [[ -e "$out/SUCCESS" ]]; then
-                bazel dump \
+                bazel ${startupArgs} dump \
+                  ${commonArgs} \
                   --experimental_ui_max_stdouterr_bytes=-1 \
                   --skyframe=value \
                   --skykey_filter='^REPO_DEFINITION:' \
@@ -830,7 +854,8 @@ else
                     fi
                   done
                   if (( ''${#new_vendored_args[@]} > 0 )); then
-                    bazel mod show_repo \
+                    bazel ${startupArgs} mod show_repo \
+                      ${commonArgs} \
                       --include_builtin \
                       --output=streamed_jsonproto \
                       --lockfile_mode=update \
@@ -861,7 +886,8 @@ else
                     | paste -sd'|' - || true
                 )"
                 if [[ -n "$fetched_pattern" ]]; then
-                  bazel dump \
+                  bazel ${startupArgs} dump \
+                    ${commonArgs} \
                     --experimental_ui_max_stdouterr_bytes=-1 \
                     --skyframe=value \
                     --skykey_filter="^REPO_DEFINITION:@@($fetched_pattern)$" \
@@ -874,7 +900,8 @@ else
                     | paste -sd'|' - || true
                 )"
                 if [[ -n "$extra_pattern" ]]; then
-                  bazel dump \
+                  bazel ${startupArgs} dump \
+                    ${commonArgs} \
                     --experimental_ui_max_stdouterr_bytes=-1 \
                     --skyframe=value \
                     --skykey_filter="^REPO_DEFINITION:@@($extra_pattern)$" \
@@ -887,7 +914,8 @@ else
                 if ! [[ -s "$out/repo-specs.json" ]]; then
                   mapfile -t fetched_args < <(sed 's/^/@@/' "$TMPDIR/fetched-repos.txt")
                   if (( ''${#fetched_args[@]} > 0 )); then
-                    bazel mod show_repo \
+                    bazel ${startupArgs} mod show_repo \
+                      ${commonArgs} \
                       --include_builtin \
                       --output=streamed_jsonproto \
                       --lockfile_mode=update \
@@ -898,7 +926,8 @@ else
 
                   mapfile -t extra_args < <(comm -13 "$TMPDIR/fetched-repos.txt" "$TMPDIR/label-repos.txt" | sed 's/^/@@/')
                   if (( ''${#extra_args[@]} > 0 )); then
-                    bazel mod show_repo \
+                    bazel ${startupArgs} mod show_repo \
+                      ${commonArgs} \
                       --include_builtin \
                       --output=streamed_jsonproto \
                       --lockfile_mode=update \
