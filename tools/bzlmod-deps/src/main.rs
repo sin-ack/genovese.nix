@@ -528,11 +528,10 @@ impl FileSource {
                 ("type".to_string(), NixExpr::String("inline".to_string())),
                 ("content".to_string(), NixExpr::String(content.to_string())),
             ])),
-            // TODO: Resolve label to path!!
             // TODO: Add test coverage for this
             FileSource::Local(label) => NixExpr::AttrSet(HashMap::from_iter([
                 ("type".to_string(), NixExpr::String("local".to_string())),
-                ("path".to_string(), NixExpr::String(label.to_string())),
+                ("label".to_string(), NixExpr::String(label.to_string())),
             ])),
             // TODO: Add test coverage for this
             FileSource::Remote { urls, integrity } => NixExpr::AttrSet(HashMap::from_iter([

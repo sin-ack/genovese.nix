@@ -251,7 +251,6 @@ in
       getStringDictEntries,
       getStringListDictEntries,
       getLabelDictEntries,
-      # TODO: Get rid of this by handling labels at the bzlmod-deps layer
       labelToLocalPath,
       ...
     }:

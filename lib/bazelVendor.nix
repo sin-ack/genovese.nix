@@ -326,7 +326,6 @@ else
 
     # --- File and module sources ---
 
-    # FIXME: Ideally, this normalization should happen in bzlmod-deps.
     labelToLocalPath =
       label:
       if (lib.hasPrefix "@" label) && !(lib.hasPrefix "@//" label) && !(lib.hasPrefix "@@//" label) then
@@ -360,11 +359,11 @@ else
         builtins.toFile "inline-content" args.content
       else if type == "local" then
         let
-          relativePath = labelToLocalPath args.path;
+          relativePath = labelToLocalPath args.label;
         in
         if relativePath == null then
           throw ''
-            Label "${args.path}" references an external repository, which is currently
+            Label "${args.label}" references an external repository, which is currently
             unsupported.  If you have a use-case, please file a bug report.  Thanks!
           ''
         else

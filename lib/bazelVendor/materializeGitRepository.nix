@@ -178,7 +178,7 @@ in
                 ;
               patches = lib.map (p: {
                 type = "local";
-                path = p;
+                label = p;
               }) patchLabels;
               remotePatches = lib.map (e: {
                 type = "remote";
@@ -199,7 +199,7 @@ in
             // lib.optionalAttrs (buildFileContent == "" && buildFileLabel != "") {
               buildFile = {
                 type = "local";
-                path = buildFileLabel;
+                label = buildFileLabel;
               };
             }
           )).moduleOverride;
