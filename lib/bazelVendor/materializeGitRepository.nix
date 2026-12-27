@@ -1,0 +1,208 @@
+{
+  pkgs,
+  nativeBuildInputs,
+  fileSource,
+  gitOverrideHashes,
+}:
+let
+  inherit (pkgs) lib;
+
+  materializeGitRepository =
+    {
+      remote,
+      commit,
+      initSubmodules,
+      recursiveInitSubmodules,
+      ...
+    }@args:
+    let
+      gitOverrideHash = gitOverrideHashes."${remote}@${commit}" or null;
+
+      source =
+        if gitOverrideHash != null then
+          pkgs.fetchgit {
+            url = remote;
+            rev = commit;
+            outputHash = gitOverrideHash;
+            fetchSubmodules = initSubmodules || recursiveInitSubmodules;
+            leaveDotGit = false;
+            sparseCheckout = args.sparseCheckout or [ ];
+          }
+        else
+          let
+            source = fetchGit {
+              url = remote;
+              rev = commit;
+              allRefs = true;
+              submodules = initSubmodules || recursiveInitSubmodules;
+            };
+          in
+          if (args ? sparseCheckout) && args.sparseCheckout != null && args.sparseCheckout != [ ] then
+            builtins.warn ''
+              Git source specifies sparseCheckout but `gitOverrideHash` doesn't exist for
+              \"${remote}@${commit}\".  Sparse checkout was not applied.  Please see the
+              documentation for `bazelVendor.gitOverrideHashes` on how to fix this.
+            '' source
+          else
+            source;
+
+      addPrefix = args.addPrefix or ".";
+      stripPrefix = args.stripPrefix or ".";
+
+      remotePatches = lib.map fileSource (args.remotePatches or [ ]);
+      patches = lib.map fileSource (args.patches or [ ]);
+      patchArgs = args.patchArgs or [ ];
+      # FIXME: This won't work unless we give a way for nativeBuildInputs to
+      #        be provided to gitSource.
+      patchCmds = args.patchCmds or [ ];
+      # FIXME: This won't work unless we give a way for nativeBuildInputs to
+      #        be provided to gitSource.
+      patchTool = args.patchTool or (lib.getExe pkgs.pkgsBuildBuild.patch);
+
+      processedSource = pkgs.stdenvNoCC.mkDerivation {
+        # FIXME: Obtain module name here
+        name = "bzlmod-stage1-source";
+        src = source;
+
+        inherit nativeBuildInputs;
+
+        phases = [
+          "unpackPhase"
+          "installPhase"
+        ];
+        installPhase = ''
+          runHook preInstall
+
+          mkdir -p "$out/${addPrefix}"
+          cp -a --no-preserve=mode "$src/${stripPrefix}/." "$out/${addPrefix}"
+
+        ''
+        + (
+          if args ? buildFile then
+            let
+              source = fileSource args.buildFile;
+            in
+            ''
+              cp ${source} "$out/BUILD.bazel"
+            ''
+          else
+            ""
+        )
+        + ''
+
+          cd "$out"
+
+          for patch in ${lib.escapeShellArgs remotePatches}; do
+            ${patchTool} -p${toString (args.remotePatchStrip or 0)} < "$patch"
+          done
+          for patch in ${lib.escapeShellArgs patches}; do
+            ${patchTool} ${lib.escapeShellArgs patchArgs} < "$patch"
+          done
+          for cmd in ${lib.escapeShellArgs patchCmds}; do
+            eval "$cmd"
+          done
+
+          hasMarkerFile=false
+          for file in MODULE.bazel REPO.bazel WORKSPACE WORKSPACE.bazel; do
+            if [[ -e "$out/$file" ]]; then
+              hasMarkerFile=true
+            fi
+          done
+
+          if ! $hasMarkerFile; then
+            touch "$out/REPO.bazel"
+          fi
+
+          runHook postInstall
+        '';
+      };
+    in
+    {
+      repositoryCacheFiles = [ ];
+      moduleOverride = processedSource;
+    };
+in
+{
+  matchers = [
+    {
+      label = "@@bazel_tools//tools/build_defs/repo:git.bzl";
+      rule = "git_repository";
+    }
+  ];
+
+  materializer = materializeGitRepository;
+  materialize =
+    {
+      canonicalName,
+      getBoolAttr,
+      getIntAttr,
+      getStringAttr,
+      getStringListAttr,
+      getStringDictEntries,
+      ...
+    }:
+    let
+      remote = getStringAttr "remote";
+      commit = getStringAttr "commit";
+      initSubmodules = getBoolAttr "init_submodules" false;
+      recursiveInitSubmodules = getBoolAttr "recursive_init_submodules" false;
+      stripPrefix = getStringAttr "strip_prefix";
+      addPrefix = getStringAttr "add_prefix";
+      buildFileLabel = getStringAttr "build_file";
+      buildFileContent = getStringAttr "build_file_content";
+      patchStrip = getIntAttr "patch_strip" 0;
+      patchArgs = [ "-p${toString patchStrip}" ] ++ getStringListAttr "patch_args";
+      patchCmds = getStringListAttr "patch_cmds";
+      patchTool = getStringAttr "patch_tool";
+      patchLabels = getStringListAttr "patches";
+      remotePatchEntries = getStringDictEntries "remote_patches";
+      remotePatchStrip = getIntAttr "remote_patch_strip" 0;
+      sparseCheckout = getStringListAttr "sparse_checkout_patterns";
+    in
+    if commit == "" then
+      throw "Repo @@${canonicalName} is a git_repository without a pinned `commit` attribute.  genovese.nix requires `commit` pins."
+    else
+      {
+        needsBazelVendor = false;
+        repositoryContents =
+          (materializeGitRepository (
+            {
+              inherit
+                remote
+                commit
+                initSubmodules
+                recursiveInitSubmodules
+                patchArgs
+                patchCmds
+                remotePatchStrip
+                ;
+              patches = lib.map (p: {
+                type = "local";
+                path = p;
+              }) patchLabels;
+              remotePatches = lib.map (e: {
+                type = "remote";
+                urls = [ e.key ];
+                hash = e.value;
+              }) remotePatchEntries;
+            }
+            // lib.optionalAttrs (stripPrefix != "") { inherit stripPrefix; }
+            // lib.optionalAttrs (addPrefix != "") { inherit addPrefix; }
+            // lib.optionalAttrs (patchTool != "") { inherit patchTool; }
+            // lib.optionalAttrs (sparseCheckout != [ ]) { inherit sparseCheckout; }
+            // lib.optionalAttrs (buildFileContent != "") {
+              buildFile = {
+                type = "inline";
+                content = buildFileContent;
+              };
+            }
+            // lib.optionalAttrs (buildFileContent == "" && buildFileLabel != "") {
+              buildFile = {
+                type = "local";
+                path = buildFileLabel;
+              };
+            }
+          )).moduleOverride;
+        repositoryCacheFiles = [ ];
+      };
+}

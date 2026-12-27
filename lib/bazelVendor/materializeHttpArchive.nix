@@ -1,0 +1,458 @@
+# Materializer for the Bazel built-in `http_archive` rule.
+{ pkgs }:
+let
+  inherit (pkgs) lib;
+
+  pureNixArchiveTypes = [
+    "aar"
+    "jar"
+    "nupkg"
+    "tar"
+    "tar.bz2"
+    "tar.gz"
+    "tar.xz"
+    "tar.zst"
+    "tbz"
+    "tbz2"
+    "tgz"
+    "txz"
+    "tzst"
+    "war"
+    "whl"
+    "zip"
+  ];
+
+  inferArchiveType =
+    typeAttr: urls:
+    let
+      givenType = lib.toLower (lib.removePrefix "." typeAttr);
+
+      cleanUrl =
+        if urls == [ ] then
+          ""
+        else
+          lib.toLower (lib.head (lib.splitString "#" (lib.head (lib.splitString "?" (lib.head urls)))));
+    in
+    if givenType != "" then
+      givenType
+    else
+      lib.findFirst (ext: lib.hasSuffix ".${ext}" cleanUrl) "" pureNixArchiveTypes;
+
+  # NOTE: Keep this implementation's semantics in sync with `http_archive` in
+  #       `@bazel_tools//tools/build_defs/repo:http.bzl`.
+  materializeHttpArchive =
+    {
+      canonicalName,
+      archiveDrv,
+      archiveType,
+      stripPrefix ? "",
+      stripComponents ? 0,
+      addPrefix ? "",
+      buildFileDrv ? null,
+      # List of { path, drv } for overlaying remote files.
+      remoteFiles ? [ ],
+      # List of derivations for patches to apply.
+      remotePatches ? [ ],
+      remotePatchStrip ? 0,
+      remoteModuleFileDrv ? null,
+      # List of paths/derivations for local patches to apply (after remote
+      # patches).
+      localPatches ? [ ],
+      patchStrip ? 0,
+      patchArgs ? [ ],
+      # List of { path, pathSrc } for files to overlay on top.
+      localFiles ? [ ],
+    }:
+    let
+      isZip = lib.elem archiveType [
+        "zip"
+        "jar"
+        "war"
+        "aar"
+        "nupkg"
+        "whl"
+      ];
+      needPatch = remotePatches != [ ] || localPatches != [ ];
+
+      unpackTools = {
+        "zip" = [ pkgs.pkgsBuildBuild.unzip ];
+        "jar" = [ pkgs.pkgsBuildBuild.unzip ];
+        "war" = [ pkgs.pkgsBuildBuild.unzip ];
+        "aar" = [ pkgs.pkgsBuildBuild.unzip ];
+        "nupkg" = [ pkgs.pkgsBuildBuild.unzip ];
+        "whl" = [ pkgs.pkgsBuildBuild.unzip ];
+        "tar" = [ pkgs.pkgsBuildBuild.gnutar ];
+        "tar.gz" = [
+          pkgs.pkgsBuildBuild.gnutar
+          pkgs.pkgsBuildBuild.gzip
+        ];
+        "tgz" = [
+          pkgs.pkgsBuildBuild.gnutar
+          pkgs.pkgsBuildBuild.gzip
+        ];
+        "tar.xz" = [
+          pkgs.pkgsBuildBuild.gnutar
+          pkgs.pkgsBuildBuild.xz
+        ];
+        "txz" = [
+          pkgs.pkgsBuildBuild.gnutar
+          pkgs.pkgsBuildBuild.xz
+        ];
+        "tar.bz2" = [
+          pkgs.pkgsBuildBuild.gnutar
+          pkgs.pkgsBuildBuild.bzip2
+        ];
+        "tbz" = [
+          pkgs.pkgsBuildBuild.gnutar
+          pkgs.pkgsBuildBuild.bzip2
+        ];
+        "tbz2" = [
+          pkgs.pkgsBuildBuild.gnutar
+          pkgs.pkgsBuildBuild.bzip2
+        ];
+        "tar.zst" = [
+          pkgs.pkgsBuildBuild.gnutar
+          pkgs.pkgsBuildBuild.zstd
+        ];
+        "tzst" = [
+          pkgs.pkgsBuildBuild.gnutar
+          pkgs.pkgsBuildBuild.zstd
+        ];
+      };
+
+      tarDecompressFlags = {
+        "tar.gz" = "-z";
+        "tgz" = "-z";
+        "tar.xz" = "-J";
+        "txz" = "-J";
+        "tar.bz2" = "-j";
+        "tbz" = "-j";
+        "tbz2" = "-j";
+        "tar.zst" = "-I ${lib.getExe pkgs.pkgsBuildBuild.zstd}";
+        "tzst" = "-I ${lib.getExe pkgs.pkgsBuildBuild.zstd}";
+      };
+
+      cleanStripPrefix = lib.removeSuffix "/" (lib.removePrefix "/" stripPrefix);
+      cleanAddPrefix = lib.removeSuffix "/" (lib.removePrefix "/" addPrefix);
+      effectivePatchArgs = [ "-p${toString patchStrip}" ] ++ patchArgs;
+    in
+    pkgs.stdenvNoCC.mkDerivation {
+      name = "bzlmod-http-archive-${lib.strings.sanitizeDerivationName canonicalName}";
+
+      nativeBuildInputs =
+        (unpackTools.${archiveType} or [ ]) ++ (lib.optional needPatch pkgs.pkgsBuildBuild.gnupatch);
+
+      phases = [ "installPhase" ];
+      installPhase = ''
+        runHook preInstall
+
+        extractDir="$TMPDIR/extract"
+        mkdir -p "$extractDir"
+      ''
+      + (
+        if isZip then
+          ''
+            rc=0
+            unzip -q "${archiveDrv}" -d "$extractDir" || rc=$?
+            if (( rc != 0 && rc != 1 )); then
+              exit "$rc"
+            fi
+          ''
+        else
+          ''
+            tar --no-same-owner \
+              ${tarDecompressFlags.${archiveType} or ""} \
+              ${lib.optionalString (stripComponents > 0) "--strip-components=${toString stripComponents}"} \
+              -xf "${archiveDrv}" \
+              -C "$extractDir"
+          ''
+      )
+      + ''
+        chmod -R u+w "$extractDir"
+
+        destDir="$out${lib.optionalString (cleanAddPrefix != "") "/${cleanAddPrefix}"}"
+        mkdir -p "$destDir"
+
+        if [[ -n "${cleanStripPrefix}" ]]; then
+          if ! [[ -d "$extractDir/${cleanStripPrefix}" ]]; then
+            echo "Archive for @@${canonicalName} does not have directory '${cleanStripPrefix}' specified for strip_prefix" >&2
+            exit 1
+          fi
+          cp -a "$extractDir/${cleanStripPrefix}/." "$destDir/"
+        else
+          cp -a "$extractDir/." "$destDir/"
+        fi
+      ''
+      + (lib.optionalString (buildFileDrv != null) ''
+        rm -f "$out/BUILD.bazel"
+        cp --no-preserve=mode "${buildFileDrv}" "$out/BUILD.bazel"
+      '')
+      + (lib.concatMapStrings (f: ''
+        mkdir -p "$(dirname "$out/${f.path}")"
+        rm -f "$out/${f.path}"
+        cp --no-preserve=mode "${f.drv}" "$out/${f.path}"
+        chmod +x "$out/${f.path}"
+      '') remoteFiles)
+      + (lib.optionalString (remotePatches != [ ]) ''
+        (
+          cd "$out"
+          for patchFile in ${lib.escapeShellArgs remotePatches}; do
+            patch --no-backup-if-mismatch -p${toString remotePatchStrip} < "$patchFile"
+          done
+        )
+      '')
+      + (lib.optionalString (remoteModuleFileDrv != null) ''
+        rm -f "$out/MODULE.bazel"
+        cp --no-preserve=mode "${remoteModuleFileDrv}" "$out/MODULE.bazel"
+      '')
+      + (lib.optionalString (localPatches != [ ]) ''
+        (
+          cd "$out"
+          for patchFile in ${lib.escapeShellArgs localPatches}; do
+            patch --no-backup-if-mismatch ${lib.escapeShellArgs effectivePatchArgs} < "$patchFile"
+          done
+        )
+      '')
+      + (lib.concatMapStrings (f: ''
+        mkdir -p "$(dirname "$out/${f.path}")"
+        rm -f "$out/${f.path}"
+        cp "${f.pathSrc}" "$out/${f.path}"
+        chmod u+w "$out/${f.path}"
+      '') localFiles)
+      + ''
+        if [[ ! -e "$out/MODULE.bazel" && ! -e "$out/REPO.bazel" && ! -e "$out/WORKSPACE" && ! -e "$out/WORKSPACE.bazel" ]]; then
+          touch "$out/REPO.bazel"
+        fi
+
+        runHook postInstall
+      '';
+    };
+in
+{
+  matchers = [
+    {
+      label = "@@bazel_tools//tools/build_defs/repo:http.bzl";
+      rule = "http_archive";
+    }
+  ];
+
+  materializer = materializeHttpArchive;
+
+  materialize =
+    {
+      src,
+      fetchurl,
+      canonicalName,
+      getStringAttr,
+      getIntAttr,
+      getStringListAttr,
+      getStringDictEntries,
+      getStringListDictEntries,
+      getLabelDictEntries,
+      # TODO: Get rid of this by handling labels at the bzlmod-deps layer
+      labelToLocalPath,
+      ...
+    }:
+    let
+      urls =
+        let
+          u = getStringAttr "url";
+          us = getStringListAttr "urls";
+        in
+        (lib.optional (u != "") u) ++ us;
+
+      integrity =
+        let
+          i = getStringAttr "integrity";
+          s = getStringAttr "sha256";
+        in
+        if i != "" then
+          i
+        else if s != "" then
+          builtins.convertHash {
+            hash = s;
+            hashAlgo = "sha256";
+            toHashFormat = "sri";
+          }
+        else
+          null;
+
+      canonicalId = getStringAttr "canonical_id";
+      netrc = getStringAttr "netrc";
+      authPatterns = getStringDictEntries "auth_patterns";
+      archiveType = inferArchiveType (getStringAttr "type") urls;
+      stripPrefix = getStringAttr "strip_prefix";
+      stripComponents = getIntAttr "strip_components" 0;
+      addPrefix = getStringAttr "add_prefix";
+
+      buildFileLabel = getStringAttr "build_file";
+      buildFileContent = getStringAttr "build_file_content";
+
+      remoteFileUrlsEntries = getStringListDictEntries "remote_file_urls";
+      remoteFileIntegrityMap = lib.listToAttrs (
+        lib.map (e: lib.nameValuePair e.key e.value) (getStringDictEntries "remote_file_integrity")
+      );
+      remoteFilesHaveIntegrity = lib.all (
+        e: (remoteFileIntegrityMap.${e.key} or "") != ""
+      ) remoteFileUrlsEntries;
+      remoteFiles = lib.concatMap (
+        e:
+        let
+          h = remoteFileIntegrityMap.${e.key} or "";
+        in
+        if h != "" then
+          [
+            {
+              path = e.key;
+              drv = fetchurl {
+                urls = e.value;
+                hash = h;
+              };
+            }
+          ]
+        else
+          [ ]
+      ) remoteFileUrlsEntries;
+
+      remotePatchEntries = getStringDictEntries "remote_patches";
+      remotePatchesHaveIntegrity = lib.all (e: (e.value or "") != "") remotePatchEntries;
+      remotePatches = lib.concatMap (
+        e:
+        if (e.value or "") != "" then
+          [
+            (fetchurl {
+              url = e.key;
+              hash = e.value;
+            })
+          ]
+        else
+          [ ]
+      ) remotePatchEntries;
+      remotePatchStrip = getIntAttr "remote_patch_strip" 0;
+
+      remoteModuleFileUrls = getStringListAttr "remote_module_file_urls";
+      remoteModuleFileIntegrity = getStringAttr "remote_module_file_integrity";
+      remoteModuleFileOk = remoteModuleFileUrls == [ ] || remoteModuleFileIntegrity != "";
+      remoteModuleFileDrv =
+        if remoteModuleFileUrls != [ ] && remoteModuleFileIntegrity != "" then
+          fetchurl {
+            urls = remoteModuleFileUrls;
+            hash = remoteModuleFileIntegrity;
+          }
+        else
+          null;
+
+      patchLabels = getStringListAttr "patches";
+      patchStrip = getIntAttr "patch_strip" 0;
+      patchArgs = getStringListAttr "patch_args";
+      patchCmds = getStringListAttr "patch_cmds";
+      patchTool = getStringAttr "patch_tool";
+
+      localFileEntries = getLabelDictEntries "files";
+
+      # Let's see whether our implementation can support these args...
+      localPatchesResolved = lib.map labelToLocalPath patchLabels;
+      allLocalPatchesOk = lib.all (p: p != null) localPatchesResolved;
+      buildFileResolved = if buildFileLabel != "" then labelToLocalPath buildFileLabel else "";
+      buildFileOk = buildFileLabel == "" || buildFileResolved != null;
+      localFilesResolved = lib.map (e: {
+        path = e.key;
+        rel = labelToLocalPath e.value;
+      }) localFileEntries;
+      allLocalFilesOk = lib.all (e: e.rel != null) localFilesResolved;
+
+      isZip = lib.elem archiveType [
+        "zip"
+        "jar"
+        "war"
+        "aar"
+        "nupkg"
+        "whl"
+      ];
+
+      canMaterializePurely =
+        urls != [ ]
+        && integrity != null
+        # TODO: Support netrc
+        && netrc == ""
+        # TODO: Support auth_patterns
+        && authPatterns == [ ]
+        # TODO: Support patch_cmds (using nativeBuildInputs)
+        && patchCmds == [ ]
+        # TODO: Support patch_tool (using nativeBuildInputs)
+        && patchTool == ""
+        && lib.elem archiveType pureNixArchiveTypes
+        && !(isZip && stripComponents > 0)
+        && remoteFilesHaveIntegrity
+        && remotePatchesHaveIntegrity
+        && remoteModuleFileOk
+        && allLocalPatchesOk
+        && buildFileOk
+        && allLocalFilesOk;
+
+      archiveDrv =
+        if urls != [ ] && integrity != null then
+          fetchurl {
+            inherit urls;
+            hash = integrity;
+          }
+        else
+          null;
+
+      cacheEntry =
+        drv:
+        if canonicalId != "" then
+          {
+            inherit drv canonicalId;
+          }
+        else
+          drv;
+    in
+    if canMaterializePurely then
+      {
+        needsBazelVendor = false;
+        repositoryCacheFiles = [ ];
+        repositoryContents = materializeHttpArchive {
+          inherit
+            canonicalName
+            archiveDrv
+            archiveType
+            stripPrefix
+            stripComponents
+            addPrefix
+            remoteFiles
+            remotePatches
+            remotePatchStrip
+            remoteModuleFileDrv
+            patchStrip
+            patchArgs
+            ;
+
+          buildFileDrv =
+            if buildFileContent != "" then
+              builtins.toFile "BUILD.bazel" buildFileContent
+            else if buildFileLabel != "" then
+              "${src}/${buildFileResolved}"
+            else
+              null;
+
+          localPatches = lib.map (subPath: "${src}/${subPath}") localPatchesResolved;
+          localFiles = lib.map (entry: {
+            inherit (entry) path;
+            pathSrc = "${src}/${entry.rel}";
+          }) localFilesResolved;
+        };
+      }
+    else
+      {
+        needsBazelVendor = true;
+        repositoryContents = null;
+        # FIXME: Maybe always add repositoryCacheFiles in case the same file
+        #        is requested by multiple rules?
+        repositoryCacheFiles =
+          (lib.optional (archiveDrv != null) (cacheEntry archiveDrv))
+          ++ (lib.map (f: cacheEntry f.drv) remoteFiles)
+          ++ (lib.map cacheEntry remotePatches)
+          ++ (lib.optional (remoteModuleFileDrv != null) remoteModuleFileDrv);
+      };
+}

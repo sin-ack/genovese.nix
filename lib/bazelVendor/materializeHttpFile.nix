@@ -1,0 +1,120 @@
+# Materializer for the Bazel built-in `http_file` rule.
+{ pkgs }:
+let
+  inherit (pkgs) lib;
+
+  # NOTE: Keep this implementation's semantics in sync with `http_file` in
+  #       `@bazel_tools//tools/build_defs/repo:http.bzl`.
+  materializeHttpFile =
+    {
+      canonicalName,
+      fileDrv,
+      downloadedFilePath ? "downloaded",
+      executable ? false,
+    }:
+    let
+      buildContent = ''
+        package(default_visibility = ["//visibility:public"])
+
+        exports_files([${builtins.toJSON downloadedFilePath}])
+
+        filegroup(
+            name = "file",
+            srcs = [${builtins.toJSON downloadedFilePath}],
+        )
+      '';
+      workspaceContent = ''
+        workspace(name = ${builtins.toJSON canonicalName})
+      '';
+    in
+    pkgs.runCommand "bzlmod-http-file-${lib.strings.sanitizeDerivationName canonicalName}" { } ''
+      mkdir -p "$out/file"
+      mkdir -p "$(dirname "$out/file/${downloadedFilePath}")"
+      cp --no-preserve=mode "${fileDrv}" "$out/file/${downloadedFilePath}"
+      ${lib.optionalString executable ''chmod +x "$out/file/${downloadedFilePath}"''}
+      cp "${builtins.toFile "WORKSPACE" workspaceContent}" "$out/WORKSPACE"
+      cp "${builtins.toFile "BUILD" buildContent}" "$out/file/BUILD"
+    '';
+in
+{
+  matchers = [
+    {
+      label = "@@bazel_tools//tools/build_defs/repo:http.bzl";
+      rule = "http_file";
+    }
+  ];
+
+  materializer = materializeHttpFile;
+
+  materialize =
+    {
+      fetchurl,
+      canonicalName,
+      getBoolAttr,
+      getStringAttr,
+      getStringListAttr,
+      getStringDictEntries,
+      ...
+    }:
+    let
+      urls =
+        let
+          u = getStringAttr "url";
+          us = getStringListAttr "urls";
+        in
+        (lib.optional (u != "") u) ++ us;
+
+      integrity =
+        let
+          i = getStringAttr "integrity";
+          s = getStringAttr "sha256";
+        in
+        if i != "" then
+          i
+        else if s != "" then
+          builtins.convertHash {
+            hash = s;
+            hashAlgo = "sha256";
+            toHashFormat = "sri";
+          }
+        else
+          null;
+
+      canonicalId = getStringAttr "canonical_id";
+      netrc = getStringAttr "netrc";
+      authPatterns = getStringDictEntries "auth_patterns";
+      downloadedFilePath =
+        let
+          p = getStringAttr "downloaded_file_path";
+        in
+        if p != "" then p else "downloaded";
+      executable = getBoolAttr "executable" false;
+      canMaterializePurely = urls != [ ] && integrity != null && netrc == "" && authPatterns == [ ];
+    in
+    if canMaterializePurely then
+      {
+        needsBazelVendor = false;
+        repositoryContents = materializeHttpFile {
+          inherit canonicalName downloadedFilePath executable;
+          fileDrv = fetchurl {
+            inherit urls;
+            hash = integrity;
+          };
+        };
+        repositoryCacheFiles = [ ];
+      }
+    else
+      {
+        needsBazelVendor = true;
+        repositoryContents = null;
+        repositoryCacheFiles = lib.optional (urls != [ ] && integrity != null) (
+          let
+            drv = pkgs.fetchurl {
+              inherit urls;
+              hash = integrity;
+            };
+          in
+          if canonicalId != "" then { inherit drv canonicalId; } else drv
+        );
+      };
+}
