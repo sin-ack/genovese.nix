@@ -53,8 +53,9 @@ packages and is therefore not suitable for day-to-day development.
 Thus, genovese.nix also provides the following:
 - Derivation builders for Bazel, so you can build your artifacts, test them and
   run them directly via Nix.
-- An *incremental* builder for Bazel [Vendor Mode] with Nix-native fetchers
-  for common scenarios, and automatic repository discovery via fixpointing.
+- An *incremental*, extensible builder for Bazel [Vendor Mode] with Nix-native
+  materializers, and automatic repository discovery via fixpointing (see
+  [Vendoring](#vendoring) for more details).
 
 With these additions, genovese.nix intends for Bazel to become a first-class
 citizen of Nix in the DX department, making Bazel the obvious choice to describe
@@ -234,6 +235,76 @@ Currently, all versions of Bazel 8 and 9 are supported.
      };
    }
    ```
+
+## Vendoring
+
+genovese.nix provides a Bazel vendor directory builder with the following
+features:
+- **Incrementality.** Rebuilding the vendor directory should reuse existing
+  repositories as much as possible.
+- **Extensibility.** It should be possible to extend the vendoring
+  implementation to further simplify repository generation.
+
+To make incrementality possible, without resorting to a churning lock file and
+keeping Bazel as the source of truth, genovese.nix employs the following
+approach (more details available in `lib/bazelVendor.nix`):
+
+- We first collect all Bazel modules that the root module depends on and make
+  them available to `bazel`, which gives us a good "starting guess" on the
+  required repositories.
+- We call `bazel build --nobuild` on the specified targets.  If Bazel would be
+  able to build the given targets without downloading anything, then we have
+  successfully collected all needed repositories and finish vendoring.
+- Otherwise, we extract information about missing repositories in various ways
+  from the Bazel analysis cache, and use it to *materialize* the repositories
+  (see [Materialization](#materialization) below for more details, including
+  how to extend the behavior with your own materializers).
+- We repeat this process until Bazel succeeds or until we reach the maximum
+  number of attempts.
+
+Most of the time, this approach will only take a couple attempts before Bazel is
+happy, though larger repositories may discover repos incrementally and thus
+take a few more attempts.  Regardless, once the vendor directory is constructed
+once it won't be rebuilt unless a relevant file changes.
+
+### Materialization
+
+With a naive vendoring approach, we would have to explicitly mark many
+repositories with output hashes, which would incur a significant maintenance
+burden.  However, Bazel already gives us the necessary information for fetching
+from the network on the Nix side.  To utilize this information, genovese.nix
+provides the *materializer* abstraction.
+
+A materializer consists of a set of *matchers* (which lets us match against a
+well-known repository rule) plus a *materialize* function.  The materializer
+can do one of two things:
+
+- Entirely subsume the repository rule by providing a Nix-native implementation.
+- Make a `bazel vendor` call avoid requiring an output hash by priming the
+  repository cache with the necessary files the repository rule needs.
+
+genovese.nix provides various materializers for Bazel built-in repository rules
+by default, and also provides materializers for popular rulesets from the Bazel
+community under `contrib.materializers` that you can use.  Add them like so:
+
+``` nix
+genovese.lib.bazelBuild {
+  pname = "my-package";
+  inherit pkgs src;
+  # ...
+
+  vendorDir = genovese.lib.bazelVendor {
+    inherit pkgs src;
+    materializers = [
+      (genovese.contrib.materializers.rules_rs {})
+      # Other materializers...
+    ];
+  };
+}
+```
+
+To implement your own materializer, please consult the documentation of
+`materializers` in [`lib/bazelVendor.nix`](./lib/bazelVendor.nix).
 
 ## License
 
