@@ -98,6 +98,10 @@
   #   to pre-warm the repository cache to reduce the number of `repoHashes`
   #   entries required.
   #
+  # Each entry in `materializers` may be either a single materializer attrset or
+  # a (possibly nested) list of materializer attrsets, which should make passing
+  # bundles of materializers easier.
+  #
   # Each materializer must be an attrset with two attributes:
   # - matchers: A list of {label, rule} attrsets.  label must be the *canonical*
   #   label of the .bzl file that defines the rule, and name must be the name of
@@ -596,7 +600,7 @@ else
           materializeHttpJar
           materializeGitRepository
         ]
-        ++ materializers;
+        ++ lib.flatten materializers;
 
         matchingMaterializer = lib.findFirst (
           materializer:
