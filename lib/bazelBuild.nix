@@ -14,6 +14,9 @@
 {
   mkBazelDerivation,
   bazelTest,
+  commonBazelStartupArgs,
+  commonBazelCommonArgs,
+  commonBazelBuildArgs,
 }:
 {
   # The Nixpkgs package set to use for the derivation.
@@ -70,9 +73,10 @@ let
     "testsCompilationMode"
   ];
 
-  startupArgs = lib.escapeShellArgs bazelStartupArgs;
+  startupArgs = lib.escapeShellArgs (commonBazelStartupArgs ++ bazelStartupArgs);
   commonArgs = lib.escapeShellArgs (
-    bazelCommonArgs
+    commonBazelCommonArgs
+    ++ bazelCommonArgs
     ++
       # --remote_download_toplevel is the default in Bazel 8+, but we add it again
       # here, because if the user sets --remote_download_minimal in their
@@ -80,7 +84,7 @@ let
       # fail.
       [ "--remote_download_toplevel" ]
   );
-  buildArgs = lib.escapeShellArgs bazelBuildArgs;
+  buildArgs = lib.escapeShellArgs (commonBazelBuildArgs ++ bazelBuildArgs);
 
   mainProgram = args.meta.mainProgram or null;
 in

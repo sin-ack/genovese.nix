@@ -2,7 +2,12 @@
 #
 # This derivation creates no output of its own, and will only build when all
 # the given test targets build and run successfully.
-{ mkBazelDerivation }:
+{
+  mkBazelDerivation,
+  commonBazelStartupArgs,
+  commonBazelCommonArgs,
+  commonBazelTestArgs,
+}:
 {
   # The Nixpkgs package set to use.
   pkgs,
@@ -44,9 +49,9 @@ let
     "compilationMode"
   ];
 
-  startupArgs = lib.escapeShellArgs bazelStartupArgs;
-  commonArgs = lib.escapeShellArgs bazelCommonArgs;
-  testArgs = lib.escapeShellArgs bazelTestArgs;
+  startupArgs = lib.escapeShellArgs (commonBazelStartupArgs ++ bazelStartupArgs);
+  commonArgs = lib.escapeShellArgs (commonBazelCommonArgs ++ bazelCommonArgs);
+  testArgs = lib.escapeShellArgs (commonBazelTestArgs ++ bazelTestArgs);
 
   testTargets = lib.escapeShellArgs targets;
 in

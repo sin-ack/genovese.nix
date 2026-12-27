@@ -16,6 +16,28 @@
   # The default value of null is an internal-only value used for bootstrapping
   # and must not be relied upon by library consumers.
   mkBazels ? null,
+  # --- Configuration ---
+  # NOTE: If any configuration options are added here, please add them to
+  #       default.nix in mkLib, effectiveConfiguration and configure as well.
+  annoyingSeparatorToPreventConfigurationHeaderFromAttachingItselfToDocs ? null,
+  # Extra startup arguments to pass to Bazel.  This should be a list of strings.
+  # These will be passed to every Bazel invocation.
+  bazelStartupArgs ? [ ],
+  # Extra arguments to pass to Bazel.  This should be a list of strings.
+  # These will be passed to every Bazel invocation, after the main command.
+  #
+  # It is recommended to use this for arguments that are not specific to the
+  # build command over `bazelBuildArgs`, because if those arguments change the
+  # target platform, the install phase may fail to find the built files.
+  bazelCommonArgs ? [ ],
+  # Extra build arguments to pass to Bazel when building the target.  This
+  # should be a list of strings.  These will only be passed to the Bazel build
+  # invocations.
+  bazelBuildArgs ? [ ],
+  # Extra test arguments to pass to Bazel when building/testing the given
+  # targets.  This should be a list of strings.  These will only be passed to
+  # the Bazel test invocations.
+  bazelTestArgs ? [ ],
 }:
 let
   mkTools =
@@ -74,11 +96,26 @@ let
   mkBazel = import ./mkBazel.nix { inherit mkBazelEnv mkBazelRuntimeLibraries; };
 
   mkBazelDerivation = import ./mkBazelDerivation.nix { inherit mkBazels; };
-  bazelTest = import ./bazelTest.nix { inherit mkBazelDerivation; };
-  bazelBuild = import ./bazelBuild.nix { inherit mkBazelDerivation bazelTest; };
+  bazelTest = import ./bazelTest.nix {
+    inherit mkBazelDerivation;
+    commonBazelStartupArgs = bazelStartupArgs;
+    commonBazelCommonArgs = bazelCommonArgs;
+    commonBazelTestArgs = bazelTestArgs;
+  };
+  bazelBuild = import ./bazelBuild.nix {
+    inherit mkBazelDerivation bazelTest;
+    commonBazelStartupArgs = bazelStartupArgs;
+    commonBazelCommonArgs = bazelCommonArgs;
+    commonBazelBuildArgs = bazelBuildArgs;
+  };
   bazelRun = import ./bazelRun.nix { inherit bazelBuild; };
 
-  bazelVendor = import ./bazelVendor.nix { inherit mkBazelDerivation mkTools; };
+  bazelVendor = import ./bazelVendor.nix {
+    inherit mkBazelDerivation mkTools;
+    commonBazelStartupArgs = bazelStartupArgs;
+    commonBazelCommonArgs = bazelCommonArgs;
+    commonBazelBuildArgs = bazelBuildArgs;
+  };
 in
 {
   inherit

@@ -38,6 +38,9 @@
 {
   mkBazelDerivation,
   mkTools,
+  commonBazelStartupArgs,
+  commonBazelCommonArgs,
+  commonBazelBuildArgs,
 }:
 {
   # The Nixpkgs package set to use for the derivation.
@@ -164,9 +167,9 @@ else
     inherit (pkgs) lib;
     inherit (mkTools { inherit pkgs; }) bzlmodDeps;
 
-    startupArgs = lib.escapeShellArgs bazelStartupArgs;
-    commonArgs = lib.escapeShellArgs bazelCommonArgs;
-    buildArgs = lib.escapeShellArgs bazelBuildArgs;
+    startupArgs = lib.escapeShellArgs (commonBazelStartupArgs ++ bazelStartupArgs);
+    commonArgs = lib.escapeShellArgs (commonBazelCommonArgs ++ bazelCommonArgs);
+    buildArgs = lib.escapeShellArgs (commonBazelBuildArgs ++ bazelBuildArgs);
 
     effectiveRepoHashes =
       repoHashes // (perSystemRepoHashes.${pkgs.stdenv.buildPlatform.system} or { });

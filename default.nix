@@ -41,8 +41,22 @@ let
       fenix,
       crane,
       mkBazels ? null,
+      # Configuration
+      bazelStartupArgs ? null,
+      bazelCommonArgs ? null,
+      bazelBuildArgs ? null,
+      bazelTestArgs ? null,
     }@args:
     let
+      effectiveConfiguration = lib.filterAttrs (_: v: v != null) {
+        inherit
+          bazelStartupArgs
+          bazelCommonArgs
+          bazelBuildArgs
+          bazelTestArgs
+          ;
+      };
+
       # --- Helpers ---
       # Helper to generate the mkBazels from a known version.
       mkMkBazelsKnown =
@@ -145,6 +159,32 @@ let
         );
       # TODO: Expose a fromMkBazels?
 
+      # --- Configuration re-instantiators ---
+
+      # Re-configure genovese.nix with the given arguments.  To see which options
+      # are available, please see the documentation in lib/default.nix.
+      #
+      # To reset a particular configuration to its default value, pass `null`.
+      configure =
+        configArgs:
+        let
+          newConfig = lib.intersectAttrs {
+            bazelStartupArgs = null;
+            bazelCommonArgs = null;
+            bazelBuildArgs = null;
+            bazelTestArgs = null;
+          } configArgs;
+
+          newEffectiveConfig = lib.filterAttrs (_: v: v != null) (effectiveConfiguration // newConfig);
+        in
+        if newConfig != configArgs then
+          throw "Unknown args supplied to genovese.configure: ${lib.concatStringsSep ", " (lib.subtractLists (lib.attrNames newConfig) (lib.attrNames configArgs))}"
+        else if effectiveConfiguration == newEffectiveConfig then
+          # Nothing to do, since configuration hasn't changed.
+          self
+        else
+          mkLib (args // newConfig);
+
       # --- Initialization ---
 
       versionsLib = import ./versions.nix { inherit lib; };
@@ -152,10 +192,13 @@ let
       latestVersion = versions.latest.${latestMajor};
 
       effectiveMkBazels = if mkBazels != null then mkBazels else (mkMkBazelsKnown latestVersion);
-      bazelLib = import ./lib {
-        inherit lib fenix crane;
-        mkBazels = effectiveMkBazels;
-      };
+      bazelLib = import ./lib (
+        {
+          inherit lib fenix crane;
+          mkBazels = effectiveMkBazels;
+        }
+        // effectiveConfiguration
+      );
 
       self = {
         # The versions of Bazel supported by this library.
@@ -187,6 +230,7 @@ let
           fromBazelVersion
           fromDownloadSet
           fromBazels
+          configure
           ;
 
         # --- Helpers ---

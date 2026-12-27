@@ -138,6 +138,11 @@ Currently, all versions of Bazel 8 and 9 are supported.
      outputs = {self, ...}@inputs:
      let
        genovese = (import inputs.genovese {}).fromBazelversionFile ./.bazelversion;
+       # Optionally, configure the library:
+       # genovese = ((import inputs.genovese {}).fromBazelversionFile ./.bazelversion).configure {
+       #     bazelCommonArgs = ["--config=nix"];
+       #     bazelBuildArgs = ["--jobs=4"];
+       # };
      in {
        # ...
      };
