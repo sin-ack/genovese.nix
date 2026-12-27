@@ -3,7 +3,10 @@
 #
 # Most users should not use this derivation builder directly, and prefer
 # `bazelBuild`/`bazelTest`/`bazelRun` instead.
-{ mkBazels }:
+{
+  mkBazels,
+  enableInstallBaseShim,
+}:
 {
   # The Nixpkgs package set to use for the derivation.
   pkgs,
@@ -68,6 +71,49 @@ let
       '';
     }
   );
+  isDarwin = pkgs.stdenv.buildPlatform.isDarwin;
+
+  # Bazel performs two checks on the install base:
+  # - That it can write a lockfile next to the install base directory.
+  # - That file dates are in the far future.
+  #
+  # While the former is easy to fix, the latter would require a full copy which
+  # is very expensive on disk I/O.  To avoid to copy altogether, we pass a small
+  # LD_PRELOAD/DYLD_INSERT_LIBRARIES library that intercepts stat() calls for
+  # our install base only and returns a date in the future, removing itself once
+  # it reaches down to the Bazel client binary.
+  installBaseShim =
+    pkgs.runCommandCC ("genovese-install-base-shim" + (if isDarwin then ".dylib" else ".so")) { }
+      (
+        if isDarwin then
+          ''
+            $CC -dynamiclib -fPIC -Os -Wall -Wextra -Werror -o $out ${./install-base-shim.c}
+          ''
+        else
+          ''
+            $CC -shared -fPIC -Os -Wall -Wextra -Werror -o $out ${./install-base-shim.c} -ldl
+          ''
+      );
+
+  bazelWrapped = pkgs.writeShellApplication {
+    name = "bazel";
+    derivationArgs = lib.optionalAttrs (bazelToUse ? version) {
+      inherit (bazelToUse) version;
+    };
+    text =
+      if isDarwin then
+        ''
+          export GENOVESE_INSTALL_BASE="''${GENOVESE_INSTALL_BASE:-''${HOME:-}/install}"
+          export DYLD_INSERT_LIBRARIES="${installBaseShim}''${DYLD_INSERT_LIBRARIES:+:$DYLD_INSERT_LIBRARIES}"
+          exec ${lib.getExe bazelToUse} "$@"
+        ''
+      else
+        ''
+          export GENOVESE_INSTALL_BASE="''${GENOVESE_INSTALL_BASE:-''${HOME:-}/install}"
+          export LD_PRELOAD="${installBaseShim}''${LD_PRELOAD:+:$LD_PRELOAD}"
+          exec ${lib.getExe bazelToUse} "$@"
+        '';
+  };
 in
 if (baseNameOf (lib.getExe bazelToUse)) != "bazel" then
   throw ''
@@ -80,10 +126,19 @@ else
   pkgs.stdenvNoCC.mkDerivation (
     rest
     // {
-      nativeBuildInputs = (rest.nativeBuildInputs or [ ]) ++ [
-        bazelToUse
-        pkgs.findutils
-      ];
+      nativeBuildInputs =
+        (rest.nativeBuildInputs or [ ])
+        ++ (
+          if enableInstallBaseShim then
+            [
+              bazelWrapped
+            ]
+          else
+            [
+              bazelToUse
+              pkgs.findutils
+            ]
+        );
 
       __darwinAllowLocalNetworking = true;
 
@@ -99,14 +154,21 @@ else
           export HOME="''${TMPDIR:-/tmp}/bazel-home"
           mkdir -p "$HOME"
 
-          # Unfortunately Bazel throws us a curveball here, in that the
-          # install base is expected to have a timestamp in the future
-          # (now + 10 years).  This conflicts with Nix's override of the
-          # timestamps to "1" (1970-01-01).  Therefore, to avoid full copies,
-          # we must use cp --reflink and touch the install base into the
-          # far future.
-          cp -r --reflink=auto "${installBase}" "$HOME/install"
-          find "$HOME/install" -exec touch -t 209912312359.59 \{\} \+
+          ${
+            if enableInstallBaseShim then
+              ''ln -sfn "${installBase}" "$HOME/install"''
+            else
+              ''
+                # Unfortunately Bazel throws us a curveball here, in that the
+                # install base is expected to have a timestamp in the future
+                # (now + 10 years).  This conflicts with Nix's override of the
+                # timestamps to "1" (1970-01-01).  Therefore, to avoid full copies,
+                # we must use cp --reflink and touch the install base into the
+                # far future.
+                cp -r --reflink=auto "${installBase}" "$HOME/install"
+                find "$HOME/install" -exec touch -t 209912312359.59 \{\} \+
+              ''
+          }
 
           # Actually make Bazel use the warmed up install base by pointing to
           # it.  Since we can't set system_rc in the Nix sandbox and the

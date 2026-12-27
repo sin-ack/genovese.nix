@@ -38,6 +38,10 @@
   # targets.  This should be a list of strings.  These will only be passed to
   # the Bazel test invocations.
   bazelTestArgs ? [ ],
+  # Whether to enable the install base shim for Bazel to reduce I/O during
+  # Bazel invocations.  Disable this if you are having failures related to
+  # the shim.
+  enableInstallBaseShim ? true,
 }:
 let
   mkTools =
@@ -95,7 +99,7 @@ let
   mkBazelEnv = import ./mkBazelEnv.nix { inherit mkContainerInit mkBazelRuntimeLibraries; };
   mkBazel = import ./mkBazel.nix { inherit mkBazelEnv mkBazelRuntimeLibraries; };
 
-  mkBazelDerivation = import ./mkBazelDerivation.nix { inherit mkBazels; };
+  mkBazelDerivation = import ./mkBazelDerivation.nix { inherit mkBazels enableInstallBaseShim; };
   bazelTest = import ./bazelTest.nix {
     inherit mkBazelDerivation;
     commonBazelStartupArgs = bazelStartupArgs;
