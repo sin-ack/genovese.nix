@@ -6,6 +6,7 @@
 {
   mkBazels,
   enableInstallBaseShim,
+  enableAppCds,
 }:
 {
   # The Nixpkgs package set to use for the derivation.
@@ -36,41 +37,6 @@ let
   ];
   bazelToUse = if bazel != null then bazel else mkBazels.${buildSystem} pkgs;
 
-  # A significant chunk of Bazel's cold startup time is extracting the install
-  # base, which hurts especially with small derivations like Vendor Mode
-  # repo materialization.  To avoid that, we cache the install base in a
-  # derivation so we can re-use it when necessary.
-  installBase = pkgs.stdenvNoCC.mkDerivation (
-    lib.optionalAttrs (bazelToUse ? version) { inherit (bazelToUse) version; }
-    // {
-      name = bazelToUse.name + "-install-base";
-
-      nativeBuildInputs = [ bazelToUse ];
-
-      phases = [ "installPhase" ];
-      installPhase = ''
-        runHook preInstall
-
-        export HOME="''${TMPDIR:-/tmp}/bazel-home"
-        mkdir -p "$HOME"
-
-        # Run some dummy command to make Bazel extract its install base.
-        # Extract into $TMPDIR first because Bazel creates `<install_base>.lock`
-        # next to the the install base (which would be outside "$out") and that
-        # makes the nix-darwin sandbox very upset.
-        bazel --output_user_root="$TMPDIR/root" --install_base="$TMPDIR/install-base" --batch help
-        mv "$TMPDIR/install-base" "$out"
-
-        # Under Darwin with sandbox = true, Seatbelt blocks both /usr/bin/env
-        # and /bin/bash, and we have no mount namespaces to work around this
-        # with.  This technically modifies the install base, but hopefully in
-        # a innocuous manner.
-        patchShebangs "$out"
-
-        runHook postInstall
-      '';
-    }
-  );
   isDarwin = pkgs.stdenv.buildPlatform.isDarwin;
 
   # Bazel performs two checks on the install base:
@@ -114,6 +80,117 @@ let
           exec ${lib.getExe bazelToUse} "$@"
         '';
   };
+
+  # A significant chunk of Bazel's cold startup time is extracting the install
+  # base and loading/linking JVM classes, which hurts especially with small
+  # derivations like Vendor Mode repo materialization.  To avoid that, we
+  # extract the install base and pre-build a JVM AOT/CDS cache in a warmup
+  # derivation, splitting them into separate outputs (`installBase` and `cds`)
+  # so that `cds` is only pulled into closures when `enableAppCds` is enabled.
+  warmup = pkgs.stdenvNoCC.mkDerivation (
+    lib.optionalAttrs (bazelToUse ? version) { inherit (bazelToUse) version; }
+    // {
+      name = bazelToUse.name + "-warmup";
+      outputs = [
+        "out"
+        "cds"
+      ];
+
+      nativeBuildInputs = [
+        bazelToUse
+        pkgs.findutils
+      ];
+
+      phases = [ "installPhase" ];
+      installPhase = ''
+        runHook preInstall
+
+        export HOME="''${TMPDIR:-/tmp}/bazel-home"
+        mkdir -p "$HOME" "$cds"
+
+        # Run some dummy command to make Bazel extract its install base.
+        # Extract into $TMPDIR first because Bazel creates `<install_base>.lock`
+        # next to the install base (which would be outside "$installBase") and
+        # that makes the nix-darwin sandbox very upset.
+        ${lib.getExe bazelToUse} --output_user_root="$TMPDIR/root" --install_base="$TMPDIR/install-base" --batch help >/dev/null
+
+        # Under Darwin with sandbox = true, Seatbelt blocks both /usr/bin/env
+        # and /bin/bash, and we have no mount namespaces to work around this
+        # with.  This technically modifies the install base, but hopefully in
+        # an innocuous manner.
+        patchShebangs "$TMPDIR/install-base"
+
+        # Normalize install-base mtimes to match what the JVM will observe at
+        # runtime in downstream derivations (JVM AOT/CDS checks A-server.jar's
+        # mtime and rejects the archive on mismatch):
+        # - With `enableInstallBaseShim`, Nix resets store mtimes to epoch 1
+        #   and the shim strips itself before spawning the JVM, so the JVM sees
+        #   1970-01-01 00:00:01 UTC.
+        # - Without `enableInstallBaseShim`, downstream derivations copy the
+        #   install base and touch all files to 2099-12-31 23:59:59 UTC.
+        TZ=UTC find "$TMPDIR/install-base" -exec touch -t ${
+          if enableInstallBaseShim then "197001010000.01" else "209912312359.59"
+        } \{\} \+
+
+        # Build a Project Leyden AOT cache when the embedded JDK supports it
+        # (JDK 25+, JEP 514).
+        jdk_release="$TMPDIR/install-base/embedded_tools/jdk/release"
+        jdk_major=""
+        if [[ -r "$jdk_release" ]]; then
+          jdk_version="$(sed -n 's/^JAVA_VERSION="\([0-9]*\).*/\1/p' "$jdk_release")"
+          jdk_major="$jdk_version"
+        fi
+
+        if [[ -n "$jdk_major" ]] && (( jdk_major >= 25 )); then
+          mkdir -p "$TMPDIR/warmup-ws"
+          cat > "$TMPDIR/warmup-ws/MODULE.bazel" <<'EOF'
+        module(name = "warmup")
+        EOF
+          cat > "$TMPDIR/warmup-ws/BUILD.bazel" <<'EOF'
+        filegroup(name = "empty", srcs = [])
+        EOF
+
+          # Running an offline `build --nobuild` exercises Bazel's server
+          # bootstrap, Starlark, Skyframe, and Bzlmod loading paths.  (It does
+          # blow up because it can't reach the network but that doesn't matter
+          # for our purposes.)
+          (
+            cd "$TMPDIR/warmup-ws"
+            ${
+              if enableInstallBaseShim then
+                ''GENOVESE_INSTALL_BASE="$TMPDIR/install-base" ${lib.getExe bazelWrapped}''
+              else
+                lib.getExe bazelToUse
+            } \
+              --output_user_root="$TMPDIR/root-aot" \
+              --install_base="$TMPDIR/install-base" \
+              --batch \
+              --host_jvm_args="-XX:AOTCacheOutput=$cds/bazel.aot" \
+              build --nobuild --registry=file:///nonexistent --lockfile_mode=off //:empty \
+              >/dev/null 2>&1 || true
+          )
+
+          if [[ ! -s "$cds/bazel.aot" ]]; then
+            ${
+              if enableInstallBaseShim then
+                ''GENOVESE_INSTALL_BASE="$TMPDIR/install-base" ${lib.getExe bazelWrapped}''
+              else
+                lib.getExe bazelToUse
+            } \
+              --output_user_root="$TMPDIR/root-aot-help" \
+              --install_base="$TMPDIR/install-base" \
+              --batch \
+              --host_jvm_args="-XX:AOTCacheOutput=$cds/bazel.aot" \
+              help >/dev/null
+          fi
+        fi
+
+        mv "$TMPDIR/install-base" "$out"
+
+        runHook postInstall
+      '';
+    }
+  );
 in
 if (baseNameOf (lib.getExe bazelToUse)) != "bazel" then
   throw ''
@@ -156,7 +233,7 @@ else
 
           ${
             if enableInstallBaseShim then
-              ''ln -sfn "${installBase}" "$HOME/install"''
+              ''ln -sfn "${warmup.out}" "$HOME/install"''
             else
               ''
                 # Unfortunately Bazel throws us a curveball here, in that the
@@ -165,8 +242,8 @@ else
                 # timestamps to "1" (1970-01-01).  Therefore, to avoid full copies,
                 # we must use cp --reflink and touch the install base into the
                 # far future.
-                cp -r --reflink=auto "${installBase}" "$HOME/install"
-                find "$HOME/install" -exec touch -t 209912312359.59 \{\} \+
+                cp -r --reflink=auto "${warmup.out}" "$HOME/install"
+                TZ=UTC find "$HOME/install" -exec touch -t 209912312359.59 \{\} \+
               ''
           }
 
@@ -197,6 +274,14 @@ else
           common --curses=no
           common --color=yes
           EOF
+          ${lib.optionalString enableAppCds ''
+            if [[ -f "${warmup.cds}/bazel.aot" ]]; then
+              cat >> "$HOME/.bazelrc" <<EOF
+            startup --host_jvm_args=-XX:AOTCache=${warmup.cds}/bazel.aot
+            startup --host_jvm_args=-Xlog:aot=off,cds=off
+            EOF
+            fi
+          ''}
 
           # TODO: Verify that the user has not specified --nohome_rc in their
           #       startup options which would be catastrophic for us.

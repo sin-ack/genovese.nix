@@ -42,6 +42,9 @@
   # Bazel invocations.  Disable this if you are having failures related to
   # the shim.
   enableInstallBaseShim ? true,
+  # Whether to enable JVM AppCDS / AOT caching for Bazel's server JVM to
+  # speed up cold Bazel startups inside derivations.
+  enableAppCds ? true,
 }:
 let
   mkTools =
@@ -99,7 +102,9 @@ let
   mkBazelEnv = import ./mkBazelEnv.nix { inherit mkContainerInit mkBazelRuntimeLibraries; };
   mkBazel = import ./mkBazel.nix { inherit mkBazelEnv mkBazelRuntimeLibraries; };
 
-  mkBazelDerivation = import ./mkBazelDerivation.nix { inherit mkBazels enableInstallBaseShim; };
+  mkBazelDerivation = import ./mkBazelDerivation.nix {
+    inherit mkBazels enableInstallBaseShim enableAppCds;
+  };
   bazelTest = import ./bazelTest.nix {
     inherit mkBazelDerivation;
     commonBazelStartupArgs = bazelStartupArgs;

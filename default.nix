@@ -47,6 +47,7 @@ let
       bazelBuildArgs ? null,
       bazelTestArgs ? null,
       enableInstallBaseShim ? null,
+      enableAppCds ? null,
     }@args:
     let
       effectiveConfiguration = lib.filterAttrs (_: v: v != null) {
@@ -56,6 +57,7 @@ let
           bazelBuildArgs
           bazelTestArgs
           enableInstallBaseShim
+          enableAppCds
           ;
       };
 
@@ -176,6 +178,7 @@ let
             bazelBuildArgs = null;
             bazelTestArgs = null;
             enableInstallBaseShim = null;
+            enableAppCds = null;
           } configArgs;
 
           newEffectiveConfig = lib.filterAttrs (_: v: v != null) (effectiveConfiguration // newConfig);
