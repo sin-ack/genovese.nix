@@ -44,7 +44,8 @@ in
 }:
 let
   ruleName = repository.repoRuleName or "";
-  ruleLabel = repository.repoRuleBzlLabel or "";
+  rawRuleLabel = repository.repoRuleBzlLabel or "";
+  ruleLabel = if lib.hasPrefix "//" rawRuleLabel then "@@${rawRuleLabel}" else rawRuleLabel;
   inherit (repository) canonicalName;
 
   getRepoAttr = attr: lib.findFirst (a: a.name == attr) null (repository.attribute or [ ]);
