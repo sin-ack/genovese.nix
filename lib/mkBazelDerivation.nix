@@ -252,19 +252,19 @@ else
           # it.  Since we can't set system_rc in the Nix sandbox and the
           # workspace_rc is user-provided, our only option is home_rc.
           startup --install_base=$HOME/install
-          # Disable Bazel's per-action network namespace (`linux-sandbox -N`)
+          # Disable Bazel's per-action network namespace ('linux-sandbox -N')
           # because Nix's build sandbox already isolates networking and omits
-          # `/sys`, causing `mount("sysfs", "/sys", ...)` inside `linux-sandbox`
+          # '/sys', causing 'mount("sysfs", "/sys", ...)' inside 'linux-sandbox'
           # to fail with EPERM for workspaces that set
-          # `--nosandbox_default_allow_network` (e.g. `bazelrc-preset.bzl`).
+          # '--nosandbox_default_allow_network' (e.g. 'bazelrc-preset.bzl').
           common --sandbox_default_allow_network
-          # On Darwin, Nix's build sandbox already runs inside `sandbox-exec`
-          # and macOS forbids nested `sandbox-exec` (`sandbox_apply: Operation
-          # not permitted`), so disable Bazel's `darwin-sandbox`.
+          # On Darwin, Nix's build sandbox already runs inside 'sandbox-exec'
+          # and macOS forbids nested 'sandbox-exec' ('sandbox_apply: Operation
+          # not permitted'), so disable Bazel's 'darwin-sandbox'.
           ${lib.optionalString pkgs.stdenv.buildPlatform.isDarwin "build --spawn_strategy=local"}
 
-          # Make Bazel's build output more compatible with `nix build` and
-          # `--print-build-logs` output (since Nix logs are append-only rather
+          # Make Bazel's build output more compatible with 'nix build' and
+          # '--print-build-logs' output (since Nix logs are append-only rather
           # than emulating a terminal).
           common --show_progress_rate_limit=10
           common --curses=no

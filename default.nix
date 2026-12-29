@@ -29,7 +29,7 @@
   fenix ? (import ./.tack).fenix,
   # The Crane package to use.
   crane ? (import ./.tack).crane,
-}@initArgs:
+}:
 let
   inherit (builtins) head;
   bootstrapBazelLib = import ./lib { inherit lib fenix crane; };
@@ -295,4 +295,4 @@ let
     in
     self;
 in
-mkLib initArgs
+mkLib { inherit lib fenix crane; }
