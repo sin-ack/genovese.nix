@@ -170,12 +170,13 @@ else
     canonicalIdFor =
       {
         drv,
+        hashAlgo,
         canonicalId ? null,
       }:
       let
         hashKey = if canonicalId != null && canonicalId != "" then canonicalId else (lib.join " " drv.urls);
       in
-      "id-${builtins.hashString "sha256" hashKey}";
+      "id-${builtins.hashString hashAlgo hashKey}";
 
     # Return link files suitable for `pkgs.linkFarm`.  An optional `canonicalId`
     # can be passed to override the auto-generated one.
@@ -183,11 +184,11 @@ else
       entry:
       let
         drv = entry.drv or entry;
+        hashAlgo = lib.head (lib.splitString "-" drv.hash);
         canonicalId = canonicalIdFor {
-          inherit drv;
+          inherit drv hashAlgo;
           canonicalId = entry.canonicalId or null;
         };
-        hashAlgo = lib.head (lib.splitString "-" drv.hash);
         base16Hash = builtins.convertHash {
           inherit (drv) hash;
           toHashFormat = "base16";
