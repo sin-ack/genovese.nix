@@ -27,13 +27,14 @@ mkBazelDerivation (
       ;
 
     phases = [
-      "unpackPhase"
       "buildPhase"
       "installPhase"
     ];
 
     buildPhase = ''
       runHook preBuild
+
+      cd "$src"
 
       if ! bazel ${startupArgs} --noworkspace_rc --batch \
             --host_jvm_args=-XX:ActiveProcessorCount=2 \
