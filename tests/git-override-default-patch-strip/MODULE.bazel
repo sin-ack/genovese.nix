@@ -1,0 +1,10 @@
+module(name = "git-override-default-patch-strip")
+
+bazel_dep(name = "platforms", version = "1.0.0")
+
+git_override(
+    module_name = "platforms",
+    commit = "ab99943ab6bed53cff461a3afa99fc79d31e4351",
+    patches = ["//:default_strip.patch"],
+    remote = "https://github.com/bazelbuild/platforms.git",
+)

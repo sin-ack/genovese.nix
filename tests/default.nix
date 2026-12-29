@@ -159,6 +159,12 @@ in
       "+opaque_ext+opaque_repo" = "sha256-IG5An4IHIPVm5ug04wP8DJCkeDAExrcTT9DmSPbPEd0=";
     };
   };
+
+  git-override-default-patch-strip = mkBazelTest {
+    name = "git-override-default-patch-strip";
+    workspace = ./git-override-default-patch-strip;
+    targets = [ "//:verify" ];
+  };
 }
 // pkgs.lib.optionalAttrs (pkgs.lib.versionAtLeast majorVersion "9") {
   contrib-rules-rs = mkBazelTest {

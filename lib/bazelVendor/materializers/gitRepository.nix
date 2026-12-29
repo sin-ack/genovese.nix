@@ -51,7 +51,13 @@ let
 
       remotePatches = lib.map fileSource (args.remotePatches or [ ]);
       patches = lib.map fileSource (args.patches or [ ]);
-      patchArgs = args.patchArgs or [ ];
+      # Bazel's `utils.bzl` prepends `-p<patch_strip>` and falls back to native
+      # `ctx.patch` when `patch_args` is empty, and native patch treats no
+      # strip argument the same as `-p0`.  GNU `patch` instead strips all
+      # directory components when no `-p` flag is given.  Always prepend
+      # `-p<patchStrip or 0>` (instead of append, so later `-pN` flags in
+      # `patchArgs` still take precedence, matching `utils.bzl`).
+      patchArgs = [ "-p${toString (args.patchStrip or 0)}" ] ++ (args.patchArgs or [ ]);
       # FIXME: This won't work unless we give a way for nativeBuildInputs to
       #        be provided to gitSource.
       patchCmds = args.patchCmds or [ ];
@@ -151,8 +157,8 @@ in
       addPrefix = getStringAttr "add_prefix";
       buildFileLabel = getStringAttr "build_file";
       buildFileContent = getStringAttr "build_file_content";
-      patchStrip = getIntAttr "patch_strip" 0;
-      patchArgs = [ "-p${toString patchStrip}" ] ++ getStringListAttr "patch_args";
+      patchStrip = getIntAttr "patch_strip" null;
+      patchArgs = getStringListAttr "patch_args";
       patchCmds = getStringListAttr "patch_cmds";
       patchTool = getStringAttr "patch_tool";
       patchLabels = getStringListAttr "patches";
@@ -187,6 +193,7 @@ in
         // lib.optionalAttrs (stripPrefix != "") { inherit stripPrefix; }
         // lib.optionalAttrs (addPrefix != "") { inherit addPrefix; }
         // lib.optionalAttrs (patchTool != "") { inherit patchTool; }
+        // lib.optionalAttrs (patchStrip != null) { inherit patchStrip; }
         // lib.optionalAttrs (sparseCheckout != [ ]) { inherit sparseCheckout; }
         // lib.optionalAttrs (buildFileContent != "") {
           buildFile = {
