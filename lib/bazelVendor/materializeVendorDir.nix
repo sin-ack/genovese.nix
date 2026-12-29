@@ -106,15 +106,19 @@ mkBazelDerivation (
             target_repo="''${BASH_REMATCH[2]}"
             target_subpath="''${BASH_REMATCH[3]}"
             resolved=""
+            use_copy=${lib.boolToString (repoHashes ? ${canonicalName})}
             if [[ "$target_repo" = "_main" ]]; then
               resolved="${src}/$target_subpath"
             elif [[ -e "$BAZEL_VENDOR_DIR/$target_repo/$target_subpath" ]]; then
               resolved="$(readlink -f "$BAZEL_VENDOR_DIR/$target_repo/$target_subpath")"
+            elif [[ -e "$BAZEL_VENDOR_DIR/bazel-external/$target_repo/$target_subpath" ]]; then
+              resolved="$(readlink -f "$BAZEL_VENDOR_DIR/bazel-external/$target_repo/$target_subpath")"
+              use_copy=true
             fi
             if [[ -n "$resolved" && -e "$resolved" ]]; then
               chmod u+w "$(dirname "$link")"
               rm -f "$link"
-              if ${lib.boolToString (repoHashes ? ${canonicalName})}; then
+              if $use_copy; then
                 cp -rL --no-preserve=mode "$resolved" "$link"
               else
                 ln -s "$resolved" "$link"
