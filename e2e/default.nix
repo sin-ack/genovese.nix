@@ -7,6 +7,9 @@
   bazel = import ./bazel { inherit pkgs genovese; };
   bazel-skylib = import ./bazel-skylib { inherit pkgs genovese; };
   boringssl = import ./boringssl { inherit pkgs genovese; };
+  buildbarn = import ./buildbarn { inherit pkgs genovese; };
+  buildbuddy = import ./buildbuddy { inherit pkgs genovese; };
+  dagger = import ./dagger { inherit pkgs genovese; };
   jsonnet = import ./jsonnet { inherit pkgs genovese; };
   protobuf = import ./protobuf { inherit pkgs genovese; };
   quiche = import ./quiche { inherit pkgs genovese; };

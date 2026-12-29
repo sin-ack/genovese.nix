@@ -115,6 +115,9 @@ jobs:
           - abseil-cpp
           - bazel-skylib
           - boringssl
+          - buildbarn
+          - buildbuddy
+          - dagger
           - jsonnet
           - protobuf
           - quiche
