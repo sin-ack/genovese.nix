@@ -176,3 +176,100 @@ in
     ];
   };
 }
+// pkgs.lib.optionalAttrs pkgs.stdenv.buildPlatform.isLinux {
+  # Regression test for issue #1 (minimized from metalbear-co/mirrord's flake.nix):
+  # using `unhermeticNativeBuildInputs` with `bazel-env` / `bazelFor` outside a Nix
+  # build sandbox on NixOS (where `/usr` is read-only and only contains `/usr/bin`,
+  # and `NIX_BUILD_TOP` is unset).
+  unhermetic-env-fhs-host =
+    let
+      configured = genovese.configure {
+        unhermeticNativeBuildInputs =
+          pkgs: with pkgs; [
+            stdenv.cc.cc.lib
+            zlib
+            git
+            icu
+          ];
+      };
+      bazel = configured.lib.bazelFor pkgs;
+      bazelEnv = configured.lib.mkBazelEnv {
+        inherit pkgs;
+        inherit (bazel) version;
+      };
+      inherit (pkgs.stdenv.buildPlatform) libDir;
+      # Simulate a prebuilt FHS binary (standard FHS dynamic loader, no Nix RPATH)
+      # linked against libstdc++ and zlib, and dlopen-ing ICU (like rules_powershell).
+      fhsProbe =
+        pkgs.runCommand "issue1-fhs-probe"
+          {
+            nativeBuildInputs = [
+              pkgs.stdenv.cc
+              pkgs.patchelf
+            ];
+            buildInputs = [ pkgs.zlib ];
+          }
+          ''
+            cat > probe.cpp <<'CPP'
+            #include <dlfcn.h>
+            #include <iostream>
+            #include <zlib.h>
+            int main() {
+              std::cout << "zlib=" << zlibVersion() << std::endl;
+              void *h = dlopen("libicuuc.so", RTLD_NOW);
+              if (!h) {
+                std::cerr << "dlopen(libicuuc.so) failed: " << dlerror() << std::endl;
+                return 1;
+              }
+              std::cout << "icu=ok" << std::endl;
+              dlclose(h);
+              return 0;
+            }
+            CPP
+            $CXX probe.cpp -lz -ldl -o "$out"
+            loader="/${libDir}/$(basename "$(cat ${pkgs.stdenv.cc}/nix-support/dynamic-linker)")"
+            patchelf --set-interpreter "$loader" --remove-rpath "$out"
+          '';
+    in
+    pkgs.runCommand "unhermetic-env-fhs-host-bazel${majorVersion}"
+      {
+        nativeBuildInputs = [ pkgs.bubblewrap ];
+      }
+      ''
+        # Simulate a NixOS host root outside a Nix build sandbox:
+        # - /etc/NIXOS exists
+        # - /usr exists and is read-only, containing only /usr/bin
+        # - /${libDir} exists (read-only)
+        # - NIX_BUILD_TOP is unset (as in an interactive devShell)
+        mkdir -p fake-root/usr/bin "fake-root/${libDir}" fake-root/etc fake-root/bin
+        cp -a /etc/* fake-root/etc/ 2>/dev/null || true
+        touch fake-root/etc/NIXOS
+        ln -s ${pkgs.bash}/bin/sh fake-root/bin/sh
+        chmod -R a-w fake-root/usr "fake-root/${libDir}" fake-root/bin
+
+        bwrap \
+          --ro-bind /nix /nix \
+          --dev-bind /dev /dev \
+          --proc /proc \
+          --bind /tmp /tmp \
+          --bind "$PWD" "$PWD" \
+          --ro-bind "$PWD/fake-root/bin" /bin \
+          --ro-bind "$PWD/fake-root/usr" /usr \
+          --ro-bind "$PWD/fake-root/${libDir}" "/${libDir}" \
+          --bind "$PWD/fake-root/etc" /etc \
+          --unsetenv NIX_BUILD_TOP \
+          --chdir "$PWD" \
+          -- \
+          ${pkgs.lib.getExe bazelEnv} bash -c '
+            set -euo pipefail
+            PATH=/bin:/usr/bin:/usr/local/bin git --version
+            ${fhsProbe}
+            test -e /usr/lib/libz.so.1
+            test -e /usr/lib/libicuuc.so
+            test -e /usr/lib/libstdc++.so.6
+            ${pkgs.lib.getExe bazel} --version
+          '
+
+        touch "$out"
+      '';
+}

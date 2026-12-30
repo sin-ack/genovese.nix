@@ -84,6 +84,8 @@ let
       bazelTestArgs ? null,
       enableInstallBaseShim ? null,
       enableAppCds ? null,
+      unhermeticNativeBuildInputs ? null,
+      unsafeDisableDarwinUnhermeticEnvPath ? null,
     }@args:
     let
       effectiveConfiguration = lib.filterAttrs (_: v: v != null) {
@@ -94,6 +96,8 @@ let
           bazelTestArgs
           enableInstallBaseShim
           enableAppCds
+          unhermeticNativeBuildInputs
+          unsafeDisableDarwinUnhermeticEnvPath
           ;
       };
 
@@ -194,6 +198,8 @@ let
             bazelTestArgs = null;
             enableInstallBaseShim = null;
             enableAppCds = null;
+            unhermeticNativeBuildInputs = null;
+            unsafeDisableDarwinUnhermeticEnvPath = null;
           } configArgs;
 
           newEffectiveConfig = lib.filterAttrs (_: v: v != null) (effectiveConfiguration // newConfig);

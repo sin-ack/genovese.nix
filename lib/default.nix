@@ -43,6 +43,40 @@
   # Whether to enable JVM AppCDS / AOT caching for Bazel's server JVM to
   # speed up cold Bazel startups inside derivations.
   enableAppCds ? true,
+  # Native build inputs to make available to Bazel itself.
+  #
+  # This parameter must be a function that, when passed a Nixpkgs package set,
+  # returns a list of packages to make available.
+  #
+  # This option has different effects on each operating system:
+  # - On Linux, the packages' contents are mounted onto FHS locations, *below*
+  #   the system's own directory if one exists (so the system dependencies take
+  #   precedence).
+  # - On Darwin, due to the lack of user namespaces, it is impossible to provide
+  #   system dependencies from Genovese's side.  Instead, we make a best effort
+  #   attempt by adding the packages' bin directories to `--repo_env`,
+  #   `--action_env` and `--host_action_env`.  Note that this will make your
+  #   build actions incompatible with any native Bazel client if you have a
+  #   remote cache configured; see `unsafeDisableDarwinUnhermeticEnvPath` if you
+  #   want to disable this behavior, and the consequences.  Additionally, you
+  #   cannot provide system libraries/headers this way.
+  #
+  # WARNING!  Using this can help you get an unhermetic build setup working, but
+  # it is almost ALWAYS a bug in your Bazel setup.  It is STRONGLY recommended
+  # to instead fix your build to not rely on system binaries or libraries.
+  unhermeticNativeBuildInputs ? (_: [ ]),
+  # When unhermeticNativeBuildInputs is non-empty, disables the default behavior
+  # on Darwin that adds the bin directories of `unhermeticNativeBuildInputs` to
+  # `--repo_env`, `--action_env` and `--host_action_env`.
+  #
+  # WARNING!  This will make your build actions cache-compatible with other
+  # Bazel clients that don't use genovese.nix, at the expense of losing the
+  # core benefit of using a Nix-provided Bazel (making required tooling
+  # automatically available).  This means that any user of your repo's flake
+  # who doesn't have the necessary tooling pre-installed will have a BROKEN
+  # BUILD.  If you feel the urge to reach for this option, feel the urge to fix
+  # your build so it doesn't rely on system tooling instead.
+  unsafeDisableDarwinUnhermeticEnvPath ? false,
 }:
 let
   mkTools =
@@ -97,8 +131,21 @@ let
 
   mkContainerInit = import ./mkContainerInit.nix { };
   mkBazelRuntimeLibraries = import ./mkBazelRuntimeLibraries.nix { };
-  mkBazelEnv = import ./mkBazelEnv.nix { inherit mkContainerInit mkBazelRuntimeLibraries; };
-  mkBazel = import ./mkBazel.nix { inherit mkBazelEnv mkBazelRuntimeLibraries; };
+  mkBazelEnv = import ./mkBazelEnv.nix {
+    inherit
+      mkContainerInit
+      mkBazelRuntimeLibraries
+      unhermeticNativeBuildInputs
+      ;
+  };
+  mkBazel = import ./mkBazel.nix {
+    inherit
+      mkBazelEnv
+      mkBazelRuntimeLibraries
+      unhermeticNativeBuildInputs
+      unsafeDisableDarwinUnhermeticEnvPath
+      ;
+  };
   mkBazels = mkMkBazels mkBazel;
 
   mkBazelDerivation = import ./mkBazelDerivation.nix {

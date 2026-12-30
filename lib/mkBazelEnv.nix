@@ -20,6 +20,7 @@
 {
   mkContainerInit,
   mkBazelRuntimeLibraries,
+  unhermeticNativeBuildInputs,
 }:
 {
   # Nixpkgs instantiated for the local system.  This should be compatible with
@@ -80,14 +81,50 @@ else
 
     binShims = pkgs.linkFarm "bazel-bin-shims" [
       {
-        name = "bash";
+        name = "bin/bash";
         path = "${bashShim}";
       }
       {
-        name = "true";
+        name = "bin/true";
         path = "${pkgs.coreutils}/bin/true";
       }
     ];
+
+    # Collecting everything into a super-env then mounting individual dirs
+    # independently doesn't work when the parent directory is owned by someone
+    # else.  In our case, NixOS /usr only has bin/env and nothing else, so
+    # naively trying to mount /usr/include fails with a permission error.
+    #
+    # To work around this, we bunch up everything we will mount by top-level
+    # dirs (/usr, /etc) and mount that way.
+    usrEnv = pkgs.buildEnv {
+      name = "bazel-unhermetic-usr-env";
+      paths = [
+        (pkgs.lib.hiPrio binShims)
+      ]
+      ++ (unhermeticNativeBuildInputs pkgs)
+      ++ [
+        (pkgs.lib.lowPrio testRunnerTools)
+      ];
+      pathsToLink = [
+        "/bin"
+        "/include"
+        "/lib"
+      ];
+      extraOutputsToInstall = [
+        "bin"
+        "dev"
+        "lib"
+        "out"
+      ];
+    };
+
+    etcEnv = pkgs.buildEnv {
+      name = "bazel-unhermetic-etc-env";
+      paths = unhermeticNativeBuildInputs pkgs;
+      pathsToLink = [ "/etc" ];
+      extraOutputsToInstall = [ "out" ];
+    };
 
     zdotdir = pkgs.writeTextDir ".zshenv" (builtins.readFile ./prompt/zshenv);
 
@@ -163,22 +200,119 @@ else
 
         envId="$(realpath "''${BASH_SOURCE[0]}")"
 
-        # Inside a Nix build sandbox, / is read-only so bwrap cannot create
-        # new top-level mount points like /lib64 or /usr.  Assemble a fresh
-        # root from whatever Nix mounts in the build sandbox instead, so that
-        # we can later mount things on top (for our shims/required tooling
-        # etc.).
-        rootMountArgs=(--dev-bind / /)
+        # --- Two-phase mount planner ---
+        # Phase 1 registers logical destinations and their fallback layers
+        # (all placed below the host directory, if one exists).  Phase 2
+        # compiles the plan into bwrap arguments, handling symlink/usr-merge
+        # coalescing, read-only vs. writable overlays, single-layer binds, and
+        # Nix build sandbox submount fallbacks in one place.
+        declare -A layerMap=()
+        declare -A writableMap=()
+        declare -A rootBindMap=()
+        declare -A plannedDest=()
+
+        canonical_dest() {
+          realpath -m "$1"
+        }
+
+        add_layer() {
+          local dest src existing line
+          dest="$(canonical_dest "$1")"
+          src="$2"
+          [[ -d "$src" ]] || return 0
+          plannedDest["$dest"]=1
+          existing="''${layerMap[$dest]:-}"
+          while IFS= read -r line; do
+            [[ "$line" == "$src" ]] && return 0
+          done <<< "$existing"
+          if [[ -n "$existing" ]]; then
+            layerMap["$dest"]="$existing"$'\n'"$src"
+          else
+            layerMap["$dest"]="$src"
+          fi
+        }
+
+        mark_writable() {
+          local dest
+          dest="$(canonical_dest "$1")"
+          plannedDest["$dest"]=1
+          writableMap["$dest"]=1
+        }
+
+        # Recursively merge multiple layers onto a tmpfs mount using --ro-bind
+        # for leaf entries (files, symlinks, or single-layer directories) and
+        # recursing only when multiple layers provide a directory at the same
+        # path.
+        merge_into_tmpfs() {
+          local dest="$1"
+          shift
+          local layers=("$@")
+
+          local -A entryLayers=()
+          local -A entryIsDir=()
+          local -a entryOrder=()
+          local layer entry name
+
+          shopt -s nullglob dotglob
+          for layer in "''${layers[@]}"; do
+            for entry in "$layer"/*; do
+              name="''${entry##*/}"
+              if [[ -z "''${entryLayers[$name]:-}" ]]; then
+                entryOrder+=("$name")
+                entryLayers["$name"]="$entry"
+                if [[ ! -L "$entry" && -d "$entry" ]]; then
+                  entryIsDir["$name"]=1
+                else
+                  entryIsDir["$name"]=0
+                fi
+              elif [[ "''${entryIsDir[$name]}" == 1 && -d "$entry" ]]; then
+                entryLayers["$name"]+=$'\n'"$entry"
+              fi
+            done
+          done
+          shopt -u nullglob dotglob
+
+          local -a sublayers=()
+          for name in "''${entryOrder[@]}"; do
+            mapfile -t sublayers <<< "''${entryLayers[$name]}"
+            if (( ''${#sublayers[@]} == 1 )); then
+              mountArgs+=(--ro-bind "''${sublayers[0]}" "$dest/$name")
+            else
+              mountArgs+=(--dir "$dest/$name")
+              merge_into_tmpfs "$dest/$name" "''${sublayers[@]}"
+            fi
+          done
+        }
+
+        # --- Phase 1: Register mounts ---
+
+        mountArgs=()
         if [[ -n "''${NIX_BUILD_TOP:-}" ]]; then
-          rootMountArgs=()
+          # Inside a Nix build sandbox, / is read-only so bwrap cannot create
+          # new top-level mount points like /lib64 or /usr.  Register each
+          # existing /* entry as a tentative root bind; entries that receive
+          # extra layers or are marked writable (like /bin and /etc) will
+          # automatically promote to merged mounts in Phase 2.
           for entry in /*; do
+            plannedDest["$entry"]=1
             case "$entry" in
-              /dev) rootMountArgs+=(--dev-bind /dev /dev) ;;
-              /proc) rootMountArgs+=(--proc /proc) ;;
-              *) rootMountArgs+=(--bind "$entry" "$entry") ;;
+              /dev) rootBindMap["$entry"]=dev-bind ;;
+              /proc) rootBindMap["$entry"]=proc ;;
+              *) rootBindMap["$entry"]=bind ;;
             esac
           done
+        else
+          mountArgs+=(--dev-bind / /)
         fi
+
+        # /etc must be writable for /etc/bazel.bazelrc (and /etc/ld.so.* on NixOS).
+        mark_writable /etc
+        add_layer /etc ${etcEnv}/etc
+
+        # Overlay /usr with our FHS environment (bin, include, lib) below the
+        # host's /usr.  On usr-merged systems (/bin -> /usr/bin), this also
+        # provides /bin/bash and /bin/true below host binaries automatically.
+        add_layer /usr ${usrEnv}
 
         # Bazel (including `bazel run`) expects /bin/bash even on NixOS.
         # Leave the host's /bin/bash untouched on other Linux distributions.
@@ -189,23 +323,8 @@ else
         # doing the safe thing of re-exec'ing itself, so we must include
         # a /bin/true as well.  Otherwise, linux-sandbox silently fails and
         # Bazel falls back to processwrapper-sandbox.
-        binDir=/bin
-        [[ -e /bin ]] && binDir="$(realpath /bin)"
-
-        bashMountArgs=()
-        if [[ "$binDir" != /usr/bin && ( ! -e /bin/bash || ! -e /bin/true ) ]]; then
-          # Unlike the above hack, interestingly, /bin/sh is mounted in the
-          # build sandbox in a way that blows up if bwrap tries to overlay
-          # things on top, so we build it from scratch (and add the sandbox's
-          # /bin/sh in just in case).
-          if [[ -n "''${NIX_BUILD_TOP:-}" ]]; then
-            bashMountArgs=(--tmpfs "$binDir")
-            [[ -e "$binDir/sh" ]] && bashMountArgs+=(--ro-bind "$binDir/sh" "$binDir/sh")
-          else
-            bashMountArgs=(--overlay-src "$binDir" --tmp-overlay "$binDir")
-          fi
-          [[ -e "$binDir/bash" ]] || bashMountArgs+=(--ro-bind ${bashShim} "$binDir/bash")
-          [[ -e "$binDir/true" ]] || bashMountArgs+=(--ro-bind ${pkgs.coreutils}/bin/true "$binDir/true")
+        if [[ "$(canonical_dest /bin)" != /usr/bin ]]; then
+          add_layer /bin ${binShims}/bin
         fi
 
         # Bazel assumes a Regular Linux System™ which ought to contain a
@@ -219,41 +338,76 @@ else
         #    don't expect such a hostile environment either.  By providing
         #    at least a glibc we ensure that any sane toolchain will keep
         #    working.
-        glibcMountArgs=()
+        postMountArgs=()
         containerInitArgs=(--host-glibc)
         if [[ -e /etc/NIXOS || -n "''${NIX_BUILD_TOP:-}" ]]; then
-          glibcMountArgs=(
-            --overlay-src ${pkgs.glibc}/etc
-            --tmp-overlay ${pkgs.glibc}/etc
+          mark_writable ${pkgs.glibc}/etc
+          postMountArgs+=(
             --symlink /etc/ld.so.conf ${pkgs.glibc}/etc/ld.so.conf
             --symlink /etc/ld.so.cache ${pkgs.glibc}/etc/ld.so.cache
           )
-          [[ -d /${libDir} ]] && glibcMountArgs+=(--overlay-src /${libDir})
-          glibcMountArgs+=(
-            --overlay-src ${pkgs.glibc.out}/lib
-            --overlay-src ${runtimeLibraries}/lib
-            --ro-overlay /${libDir}
-          )
+          add_layer /${libDir} ${pkgs.glibc.out}/lib
+          add_layer /${libDir} ${runtimeLibraries}/lib
+          add_layer /${libDir} ${usrEnv}/lib
           containerInitArgs=(${pkgs.glibc.bin}/bin/ldconfig /${libDir})
         else
+          # On non-NixOS systems where /${libDir} is distinct from /usr/lib
+          # (e.g. /usr/lib64 on Fedora/RHEL), expose unhermetic libraries in
+          # both places so the host dynamic linker's default fallback path can
+          # find them, in case they're not present in ld.so.cache.
+          if [[ "$(canonical_dest /${libDir})" != /usr/lib ]]; then
+            add_layer /${libDir} ${usrEnv}/lib
+          fi
           export LD_LIBRARY_PATH="${runtimeLibraries}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         fi
 
-        usrBinMountArgs=(--ro-bind ${testRunnerTools}/bin /usr/bin)
-        if [[ -d /usr/bin ]]; then
-          usrBinMountArgs=(
-            --overlay-src ${testRunnerTools}/bin
-            --overlay-src /usr/bin
-          )
-          if [[ "$binDir" == /usr/bin ]]; then
-            # On usr-merged systems (/bin symlinked to usr/bin), bwrap croaks
-            # when attempting to mount directly onto the /bin symlink.  Instead,
-            # add our /bin shim layers onto /usr/bin, AFTER the host directory
-            # (so host binaries still take precedence).
-            usrBinMountArgs+=(--overlay-src ${binShims})
+        # --- Phase 2: Compile mount plan into bwrap arguments ---
+
+        mapfile -t sortedDests < <(printf '%s\n' "''${!plannedDest[@]}" | sort)
+        for dest in "''${sortedDests[@]}"; do
+          extraLayers=()
+          if [[ -n "''${layerMap[$dest]:-}" ]]; then
+            mapfile -t extraLayers <<< "''${layerMap[$dest]}"
           fi
-          usrBinMountArgs+=(--ro-overlay /usr/bin)
-        fi
+          isWritable="''${writableMap[$dest]:-0}"
+
+          if [[ -n "''${rootBindMap[$dest]:-}" && ''${#extraLayers[@]} -eq 0 && "$isWritable" == 0 ]]; then
+            case "''${rootBindMap[$dest]}" in
+              dev-bind) mountArgs+=(--dev-bind "$dest" "$dest") ;;
+              proc) mountArgs+=(--proc "$dest") ;;
+              bind) mountArgs+=(--bind "$dest" "$dest") ;;
+            esac
+            continue
+          fi
+
+          layers=()
+          hostPresent=0
+          if [[ -d "$dest" ]]; then
+            layers+=("$dest")
+            hostPresent=1
+          fi
+          layers+=("''${extraLayers[@]}")
+
+          if [[ -n "''${NIX_BUILD_TOP:-}" && "$hostPresent" == 1 ]]; then
+            # Inside a Nix build sandbox, host directories like /bin and /etc
+            # contain bind submounts (e.g. /bin/sh, /etc/resolv.conf) that make
+            # bwrap's overlayfs mounts fail with EINVAL or obscure submounts.
+            mountArgs+=(--tmpfs "$dest")
+            merge_into_tmpfs "$dest" "''${layers[@]}"
+          elif [[ "$isWritable" == 1 ]]; then
+            for layer in "''${layers[@]}"; do
+              mountArgs+=(--overlay-src "$layer")
+            done
+            mountArgs+=(--tmp-overlay "$dest")
+          elif (( ''${#layers[@]} == 1 )); then
+            mountArgs+=(--ro-bind "''${layers[0]}" "$dest")
+          else
+            for layer in "''${layers[@]}"; do
+              mountArgs+=(--overlay-src "$layer")
+            done
+            mountArgs+=(--ro-overlay "$dest")
+          fi
+        done
 
         # The bwrap we launch is part of the Unix process group that the
         # foreground process (bazel, or its currently-run binary when
@@ -279,31 +433,13 @@ else
         export GENOVESE_BAZEL_ENV_RESTORE_SIGNALS="''${restoreSignals[*]}"
         trap "" HUP INT QUIT
 
-        etcMountArgs=(--overlay-src /etc --tmp-overlay /etc)
-        if [[ -n "''${NIX_BUILD_TOP:-}" ]]; then
-          # Inside a Nix build sandbox, and especially in FODs where Nix
-          # bind-mounts /etc/resolv.conf, /etc/hosts, and so on onto /etc,
-          # bwrap's `--tmp-overlay /etc` fails with EINVAL and even without
-          # that, would obscure submounts anyway.  Mount a fresh writable tmpfs
-          # on /etc and bind each existing entry inside it instead.
-          etcMountArgs=(--tmpfs /etc)
-          shopt -s nullglob dotglob
-          for entry in /etc/*; do
-            etcMountArgs+=(--ro-bind "$entry" "$entry")
-          done
-          shopt -u nullglob dotglob
-        fi
-
         # Finally, actually execute the sandbox.
         exec bwrap \
-          "''${rootMountArgs[@]}" \
+          "''${mountArgs[@]}" \
+          "''${postMountArgs[@]}" \
           --setenv GENOVESE_BAZEL_ENV "$envId" \
-          "''${bashMountArgs[@]}" \
           --die-with-parent \
           --chdir "$PWD" \
-          "''${etcMountArgs[@]}" \
-          "''${glibcMountArgs[@]}" \
-          "''${usrBinMountArgs[@]}" \
           ${containerInit} \
           "''${containerInitArgs[@]}" \
           ${entrypoint} \

@@ -1,6 +1,8 @@
 {
   mkBazelEnv,
   mkBazelRuntimeLibraries,
+  unhermeticNativeBuildInputs,
+  unsafeDisableDarwinUnhermeticEnvPath,
 }:
 {
   # Nixpkgs instantiated for the local system.  This should be compatible with
@@ -17,16 +19,12 @@
   version,
 }:
 let
+  inherit (pkgs) lib;
+  inherit (pkgs.stdenv.buildPlatform) isLinux isDarwin;
+
   src = pkgs.fetchurl {
     inherit url hash;
   };
-
-  # Darwin doesn't really need a sandbox because Bazel links against foundation
-  # libraries and zlib, both of which are present on a base macOS installation.
-  #
-  # OTOH, with Linux all bets are off so we need to provide some sort of
-  # sandboxing mechanism.
-  buildNeedsSandbox = pkgs.stdenv.buildPlatform.isLinux;
 
   bazelUnwrapped = pkgs.stdenvNoCC.mkDerivation {
     pname = "bazel-unwrapped";
@@ -47,11 +45,12 @@ let
         install -Dm755 $src $out/bin/bazel
       '';
   };
-in
-if buildNeedsSandbox then
-  let
-    inherit (pkgs) lib;
 
+  unhermeticPkgs = unhermeticNativeBuildInputs pkgs;
+  hasUnhermeticInputs = unhermeticPkgs != [ ];
+in
+if isLinux then
+  let
     bazelEnv = mkBazelEnv {
       inherit pkgs version;
     };
@@ -74,13 +73,16 @@ if buildNeedsSandbox then
     text =
       # bash
       ''
-        # If we're not running under either NixOS or a Nix build sandbox,
-        # avoid sandboxing entirely and just supply the runtime libraries
-        # through LD_LIBRARY_PATH.
-        if [[ ! -e /etc/NIXOS && -z "''${NIX_BUILD_TOP:-}" ]]; then
-          export LD_LIBRARY_PATH="${runtimeLibraries}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          exec ${pkgs.lib.getExe bazelUnwrapped} "$@"
-        fi
+        ${lib.optionalString (!hasUnhermeticInputs) ''
+          # If we're not running under either NixOS or a Nix build sandbox (and
+          # no unhermetic FHS packages need to be mounted), avoid sandboxing
+          # entirely and just supply the runtime libraries through
+          # LD_LIBRARY_PATH.
+          if [[ ! -e /etc/NIXOS && -z "''${NIX_BUILD_TOP:-}" ]]; then
+            export LD_LIBRARY_PATH="${runtimeLibraries}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            exec ${lib.getExe bazelUnwrapped} "$@"
+          fi
+        ''}
 
         # The user might end up running the wrapped Bazel while they're within
         # the sandboxed env already, in which case don't nest the sandbox
@@ -97,8 +99,59 @@ if buildNeedsSandbox then
         fi
 
         # Ok, no sandbox, so we must go into it.
-        exec ${pkgs.lib.getExe bazelEnv} ${lib.getExe bazelUnwrapped} "$@"
+        exec ${lib.getExe bazelEnv} ${lib.getExe bazelUnwrapped} "$@"
       '';
   }
+else if isDarwin then
+  let
+    useDarwinUnhermeticEnvPath = hasUnhermeticInputs && !unsafeDisableDarwinUnhermeticEnvPath;
+
+    darwinBinEnv = pkgs.buildEnv {
+      name = "bazel-unhermetic-darwin-bin-env";
+      paths = unhermeticPkgs;
+      pathsToLink = [ "/bin" ];
+      extraOutputsToInstall = [
+        "bin"
+        "out"
+      ];
+    };
+
+    # Keep macOS's default strict_action_env PATH entries ahead of our
+    # unhermetic bin directory so OS binaries still take precedence.
+    darwinPath = "/bin:/usr/bin:/usr/local/bin:${darwinBinEnv}/bin";
+
+    darwinUnhermeticBazelrc = pkgs.writeText "genovese-darwin-unhermetic.bazelrc" ''
+      common --repo_env=PATH=${darwinPath}
+      common --action_env=PATH=${darwinPath}
+      common --host_action_env=PATH=${darwinPath}
+    '';
+  in
+  pkgs.writeShellApplication {
+    name = "bazel";
+    derivationArgs = {
+      inherit version;
+    };
+    meta = {
+      description = "Bazel ${version} wrapped for Darwin";
+    };
+
+    text =
+      if useDarwinUnhermeticEnvPath then
+        # bash
+        ''
+          # Bazel only accepts --version / --help / -h as a standalone single
+          # argument with no preceding startup options (including --bazelrc).
+          if (( $# == 1 )) && [[ "$1" == "--version" || "$1" == "--help" || "$1" == "-h" ]]; then
+            exec ${lib.getExe bazelUnwrapped} "$@"
+          fi
+
+          exec ${lib.getExe bazelUnwrapped} --bazelrc=${darwinUnhermeticBazelrc} "$@"
+        ''
+      else
+        # bash
+        ''
+          exec ${lib.getExe bazelUnwrapped} "$@"
+        '';
+  }
 else
-  bazelUnwrapped
+  throw "Unsupported platform: ${pkgs.stdenv.buildPlatform.system}"

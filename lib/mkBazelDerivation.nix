@@ -205,17 +205,9 @@ else
     // {
       nativeBuildInputs =
         (rest.nativeBuildInputs or [ ])
-        ++ (
-          if enableInstallBaseShim then
-            [
-              bazelWrapped
-            ]
-          else
-            [
-              bazelToUse
-              pkgs.findutils
-            ]
-        );
+        ++ lib.optionals (!enableInstallBaseShim) [
+          pkgs.findutils
+        ];
 
       __darwinAllowLocalNetworking = true;
 
@@ -225,11 +217,12 @@ else
       preHook =
         let
           repoCache = vendorDir.repositoryCache or repositoryCache;
+          bazelBase = if enableInstallBaseShim then bazelWrapped else bazelToUse;
         in
         (rest.preHook or "")
         + ''
           export HOME="''${TMPDIR:-/tmp}/bazel-home"
-          mkdir -p "$HOME"
+          mkdir -p "$HOME" "$HOME/bin"
 
           ${
             if enableInstallBaseShim then
@@ -247,10 +240,10 @@ else
               ''
           }
 
-          cat > "$HOME/.bazelrc" <<EOF
+          cat > "$HOME/genovese.bazelrc" <<EOF
           # Actually make Bazel use the warmed up install base by pointing to
-          # it.  Since we can't set system_rc in the Nix sandbox and the
-          # workspace_rc is user-provided, our only option is home_rc.
+          # it.  We pass this file via --bazelrc from our $HOME/bin/bazel
+          # wrapper so it works even if the user passes --nohome_rc.
           startup --install_base=$HOME/install
           # Disable Bazel's per-action network namespace ('linux-sandbox -N')
           # because Nix's build sandbox already isolates networking and omits
@@ -272,15 +265,12 @@ else
           EOF
           ${lib.optionalString enableAppCds ''
             if [[ -f "${warmup.cds}/bazel.aot" ]]; then
-              cat >> "$HOME/.bazelrc" <<EOF
+              cat >> "$HOME/genovese.bazelrc" <<EOF
             startup --host_jvm_args=-XX:AOTCache=${warmup.cds}/bazel.aot
             startup --host_jvm_args=-Xlog:aot=off,cds=off
             EOF
             fi
           ''}
-
-          # TODO: Verify that the user has not specified --nohome_rc in their
-          #       startup options which would be catastrophic for us.
         ''
         + (lib.optionalString (vendorDir != null) ''
           export BAZEL_VENDOR_DIR="$HOME/vendor"
@@ -290,7 +280,7 @@ else
           rm -f "$BAZEL_VENDOR_DIR/VENDOR.bazel"
           cp --no-preserve=mode "${vendorDir}/VENDOR.bazel" "$BAZEL_VENDOR_DIR/"
 
-          cat >> "$HOME/.bazelrc" <<EOF
+          cat >> "$HOME/genovese.bazelrc" <<EOF
           common --vendor_dir=$BAZEL_VENDOR_DIR
           EOF
         '')
@@ -303,7 +293,7 @@ else
           cp -rs "${repoCache}" "$BAZEL_REPO_CACHE"
           chmod -R u+w "$BAZEL_REPO_CACHE"
 
-          cat >> "$HOME/.bazelrc" <<EOF
+          cat >> "$HOME/genovese.bazelrc" <<EOF
           common --repository_cache=$BAZEL_REPO_CACHE
           ${lib.optionalString (lib.versionAtLeast bazelToUse.version "8.3.0") "common --repo_contents_cache="}
           # FIXME: Support mirrors and downloader config (currently breaks
@@ -311,6 +301,22 @@ else
           ${lib.optionalString (lib.versionAtLeast bazelToUse.version "8.4.0") "common --module_mirrors="}
           common --downloader_config=
           EOF
-        '');
+        '')
+        + ''
+          cat > "$HOME/bin/bazel" <<EOF
+          #!${pkgs.runtimeShell}
+          if (( \$# == 1 )) && [[ "\$1" == "--version" || "\$1" == "--help" || "\$1" == "-h" ]]; then
+            exec ${lib.getExe bazelBase} "\$@"
+          fi
+          exec ${lib.getExe bazelBase} --bazelrc="$HOME/genovese.bazelrc" "\$@"
+          EOF
+          chmod +x "$HOME/bin/bazel"
+        '';
+
+      # Prepend $HOME/bin in postHook (which runs after nativeBuildInputs are
+      # added to PATH) so our derivation-specific bazel wrapper always wins.
+      postHook = (rest.postHook or "") + ''
+        export PATH="$HOME/bin:$PATH"
+      '';
     }
   )
