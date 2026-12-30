@@ -32,15 +32,51 @@
 }:
 let
   inherit (builtins) head;
-  bootstrapBazelLib = import ./lib { inherit lib fenix crane; };
   versions = import ./versions.generated.nix;
+
+  # --- Helpers ---
+
+  # Helper to generate the mkBazels from a known version.
+  mkMkMkBazelsKnown =
+    version: mkBazel:
+    if !(versions.versions ? ${version}) then
+      throw ''
+        Bazel version ${version} is currently not supported.  Please use
+        either:
+
+        - `fromDownloadSet` with a download set (see `fromDownloadSet`'s
+          documentation for the expected form), or
+        - `fromBazels` with your custom Bazel derivation.
+
+        If the given Bazel version was recently released, please make sure you
+        are using the latest version of genovese.nix, or give it a few hours
+        for the Bazel version list to be re-generated.  If you're still seeing
+        this message after a few hours, please file a bug report.
+      ''
+    else
+      mkMkMkBazels version mkBazel versions.versions.${version};
+
+  # Helper to generate the mkBazels with the given download set.
+  mkMkMkBazels =
+    version: mkBazel:
+    lib.mapAttrs (
+      buildSystem: attrs:
+      (
+        pkgs:
+        mkBazel {
+          inherit version;
+          inherit pkgs;
+          inherit (attrs) url hash;
+        }
+      )
+    );
 
   mkLib =
     {
       lib,
       fenix,
       crane,
-      mkBazels ? null,
+      mkMkBazels ? null,
       # Configuration
       bazelStartupArgs ? null,
       bazelCommonArgs ? null,
@@ -61,41 +97,20 @@ let
           ;
       };
 
-      # --- Helpers ---
-      # Helper to generate the mkBazels from a known version.
-      mkMkBazelsKnown =
-        version:
-        if !(versions.versions ? ${version}) then
-          throw ''
-            Bazel version ${version} is currently not supported.  Please use
-            either:
+      # --- Initialization ---
 
-            - `fromDownloadSet` with a download set (see `fromDownloadSet`'s
-              documentation for the expected form), or
-            - `fromBazels` with your custom Bazel derivation.
+      versionsLib = import ./versions.nix { inherit lib; };
+      latestMajor = head versionsLib.supportedMajorVersions;
+      latestVersion = versions.latest.${latestMajor};
 
-            If the given Bazel version was recently released, please make sure you
-            are using the latest version of genovese.nix, or give it a few hours
-            for the Bazel version list to be re-generated.  If you're still seeing
-            this message after a few hours, please file a bug report.
-          ''
-        else
-          mkMkBazels version versions.versions.${version};
-
-      # Helper to generate the mkBazels with the given download set.
-      mkMkBazels =
-        version:
-        lib.mapAttrs (
-          buildSystem: attrs:
-          (
-            pkgs:
-            bootstrapBazelLib.mkBazel {
-              inherit version;
-              inherit pkgs;
-              inherit (attrs) url hash;
-            }
-          )
-        );
+      effectiveMkMkBazels = if mkMkBazels != null then mkMkBazels else mkMkMkBazelsKnown latestVersion;
+      bazelLib = import ./lib (
+        {
+          inherit lib fenix crane;
+          mkMkBazels = effectiveMkMkBazels;
+        }
+        // effectiveConfiguration
+      );
 
       # --- Bazel re-instantiators ---
 
@@ -120,7 +135,7 @@ let
         mkLib (
           args
           // {
-            mkBazels = mkMkBazelsKnown version;
+            mkMkBazels = mkMkMkBazelsKnown version;
           }
         );
 
@@ -141,7 +156,7 @@ let
         mkLib (
           args
           // {
-            mkBazels = mkMkBazels version downloadSet;
+            mkMkBazels = mkBazel: mkMkMkBazels version mkBazel downloadSet;
           }
         );
 
@@ -158,7 +173,7 @@ let
         mkLib (
           args
           // {
-            mkBazels = lib.mapAttrs (buildSystem: drv: (pkgs: drv)) bazels;
+            mkMkBazels = _: lib.mapAttrs (buildSystem: drv: (pkgs: drv)) bazels;
           }
         );
       # TODO: Expose a fromMkBazels?
@@ -190,21 +205,6 @@ let
           self
         else
           mkLib (args // newConfig);
-
-      # --- Initialization ---
-
-      versionsLib = import ./versions.nix { inherit lib; };
-      latestMajor = head versionsLib.supportedMajorVersions;
-      latestVersion = versions.latest.${latestMajor};
-
-      effectiveMkBazels = if mkBazels != null then mkBazels else (mkMkBazelsKnown latestVersion);
-      bazelLib = import ./lib (
-        {
-          inherit lib fenix crane;
-          mkBazels = effectiveMkBazels;
-        }
-        // effectiveConfiguration
-      );
 
       self = {
         # The versions of Bazel supported by this library.

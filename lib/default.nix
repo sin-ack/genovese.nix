@@ -6,16 +6,14 @@
   fenix,
   # The Crane library, used for building the Rust tools.
   crane,
-  # A mapping from build system names to functions that, when called with
-  # a Nixpkgs package set, return a derivation that evaluates to a Bazel
-  # binary for the Bazel version this library is instantiated with.
+  # A function that, when given the mkBazel function from this library, returns
+  # a mapping from build system names to functions that, when called with a
+  # Nixpkgs package set, return a derivation that evaluates to a Bazel binary
+  # for the Bazel version this library is instantiated with.
   #
   # The signature is:
-  # { system = pkgs: derivation; ... }
-  #
-  # The default value of null is an internal-only value used for bootstrapping
-  # and must not be relied upon by library consumers.
-  mkBazels ? null,
+  # mkBazel: { system = pkgs: derivation; ... }
+  mkMkBazels,
   # --- Configuration ---
   # NOTE: If any configuration options are added here, please add them to
   #       default.nix in mkLib, effectiveConfiguration and configure as well.
@@ -101,6 +99,7 @@ let
   mkBazelRuntimeLibraries = import ./mkBazelRuntimeLibraries.nix { };
   mkBazelEnv = import ./mkBazelEnv.nix { inherit mkContainerInit mkBazelRuntimeLibraries; };
   mkBazel = import ./mkBazel.nix { inherit mkBazelEnv mkBazelRuntimeLibraries; };
+  mkBazels = mkMkBazels mkBazel;
 
   mkBazelDerivation = import ./mkBazelDerivation.nix {
     inherit mkBazels enableInstallBaseShim enableAppCds;
