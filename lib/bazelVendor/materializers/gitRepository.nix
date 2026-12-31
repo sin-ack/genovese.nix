@@ -61,9 +61,26 @@ let
       # FIXME: This won't work unless we give a way for nativeBuildInputs to
       #        be provided to gitSource.
       patchCmds = args.patchCmds or [ ];
+      useBuiltinPatchSemantics = !(args ? patchTool);
       # FIXME: This won't work unless we give a way for nativeBuildInputs to
       #        be provided to gitSource.
       patchTool = args.patchTool or (lib.getExe pkgs.pkgsBuildBuild.patch);
+
+      applyPatchCmd =
+        if useBuiltinPatchSemantics then
+          # Bazel's built-in Java PatchUtil (java-diff-utils) computes the
+          # insertion index for zero-context hunks (`@@ -N,0 +M,K @@`, N > 0)
+          # as 0-indexed `N - 1` (inserting before line N), whereas GNU patch
+          # inserts after line N.  Adjust the hunk header so GNU patch matches
+          # Bazel's native patch semantics.
+          ''
+            awk '/^@@ -[1-9][0-9]*,0 \+/ {
+              split($2, a, ",")
+              n = substr(a[1], 2) + 0
+              $2 = "-" (n - 1) ",0"
+            } { print }' "$patch" | ${patchTool} --no-backup-if-mismatch''
+        else
+          "${patchTool}";
 
       processedSource = pkgs.stdenvNoCC.mkDerivation {
         # FIXME: Obtain module name here
@@ -99,10 +116,14 @@ let
           cd "$out"
 
           for patch in ${lib.escapeShellArgs remotePatches}; do
-            ${patchTool} -p${toString (args.remotePatchStrip or 0)} < "$patch"
+            ${applyPatchCmd} -p${toString (args.remotePatchStrip or 0)}${
+              lib.optionalString (!useBuiltinPatchSemantics) ''< "$patch"''
+            }
           done
           for patch in ${lib.escapeShellArgs patches}; do
-            ${patchTool} ${lib.escapeShellArgs patchArgs} < "$patch"
+            ${applyPatchCmd} ${lib.escapeShellArgs patchArgs}${
+              lib.optionalString (!useBuiltinPatchSemantics) ''< "$patch"''
+            }
           done
           for cmd in ${lib.escapeShellArgs patchCmds}; do
             eval "$cmd"
