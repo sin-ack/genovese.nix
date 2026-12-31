@@ -76,7 +76,7 @@ let
           local virtualLinkDir
           virtualLinkDir="$(dirname "$BAZEL_VENDOR_DIR/$canonicalName/$relLink")"
           local virtualTarget
-          virtualTarget="$(realpath -m "$virtualLinkDir/$target")"
+          virtualTarget="$(realpath -ms "$virtualLinkDir/$target")"
           if [[ "$virtualTarget" == "$BAZEL_VENDOR_DIR/"* ]]; then
             local relVendor="''${virtualTarget#"$BAZEL_VENDOR_DIR/"}"
             local targetRepo="''${relVendor%%/*}"
