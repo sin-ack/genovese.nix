@@ -12,6 +12,7 @@
   dagger = import ./dagger { inherit pkgs genovese; };
   distroless = import ./distroless { inherit pkgs genovese; };
   gerrit = import ./gerrit { inherit pkgs genovese; };
+  gvisor = import ./gvisor { inherit pkgs genovese; };
   jsonnet = import ./jsonnet { inherit pkgs genovese; };
   protobuf = import ./protobuf { inherit pkgs genovese; };
   quiche = import ./quiche { inherit pkgs genovese; };

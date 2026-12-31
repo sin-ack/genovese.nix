@@ -120,6 +120,7 @@ jobs:
           - dagger
           - distroless
           - gerrit
+          - gvisor
           - jsonnet
           - protobuf
           - quiche
