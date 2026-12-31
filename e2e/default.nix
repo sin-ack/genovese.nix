@@ -9,6 +9,7 @@
   boringssl = import ./boringssl { inherit pkgs genovese; };
   buildbarn = import ./buildbarn { inherit pkgs genovese; };
   buildbuddy = import ./buildbuddy { inherit pkgs genovese; };
+  crubit = import ./crubit { inherit pkgs genovese; };
   dagger = import ./dagger { inherit pkgs genovese; };
   distroless = import ./distroless { inherit pkgs genovese; };
   gerrit = import ./gerrit { inherit pkgs genovese; };
