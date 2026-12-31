@@ -13,37 +13,6 @@ let
   # Re-instantiate genovese with the Bazel version pinned in upstream's .bazelversion.
   g = genovese.fromBazelversionFile "${src}/.bazelversion";
 
-  # Pre-download all Go modules into a local GOPROXY FOD so gazelle's
-  # go_repository rules can run offline without per-module repoHashes.
-  goModCache = pkgs.stdenvNoCC.mkDerivation {
-    name = "bb-remote-execution-gomodcache";
-    inherit src;
-    nativeBuildInputs = [
-      pkgs.go
-      pkgs.cacert
-    ];
-    outputHashMode = "recursive";
-    outputHashAlgo = "sha256";
-    outputHash = "sha256-QiLwmPEnYWrcRCLOqjmz7SqtU9IdMZEvFOdG0YvCfzs=";
-
-    buildPhase = ''
-      export HOME="$TMPDIR/home"
-      export GOPATH="$TMPDIR/gopath"
-      export GOMODCACHE="$TMPDIR/gomodcache"
-      export GOCACHE="$TMPDIR/gocache"
-      export GOPROXY="https://proxy.golang.org,direct"
-      export GOSUMDB="off"
-      mkdir -p "$HOME" "$GOPATH" "$GOMODCACHE" "$GOCACHE"
-      go mod download all
-    '';
-
-    installPhase = ''
-      mkdir -p "$out"
-      cp -r "$GOMODCACHE/cache/download/." "$out/"
-      find "$out" -name '*.lock' -delete
-    '';
-  };
-
   target = "//cmd/bb_worker:bb_worker";
   commonNativeBuildInputs = [
     pkgs.stdenv.cc
@@ -58,16 +27,15 @@ g.lib.bazelBuild {
     inherit pkgs src;
     targets = [ target ];
     nativeBuildInputs = commonNativeBuildInputs;
-    bazelCommonArgs = [
-      "--repo_env=GOPROXY=file://${goModCache}"
-    ];
 
     # rules_python's pycache symlinks embed the workspace root, which changes
     # when vendoring directly from a Nix store path.
     bazelCommonArgs = [ "--repo_env=RULES_PYTHON_PYCACHE_DIR=/dev/null" ];
 
     materializers = [
-      (g.contrib.materializers.rules_go { })
+      (g.contrib.materializers.rules_go {
+        goModCacheHash = "sha256-QiLwmPEnYWrcRCLOqjmz7SqtU9IdMZEvFOdG0YvCfzs=";
+      })
       (g.contrib.materializers.rules_js { })
     ];
 
