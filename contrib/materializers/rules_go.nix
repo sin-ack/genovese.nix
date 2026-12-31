@@ -3,8 +3,19 @@
 # - `go_download_sdk_rule`: Pre-warms Bazel's repository cache with the Go SDK
 #   tarball for the target/host platform so `bazel vendor` can set up the SDK
 #   offline without needing `perSystemRepoHashes` entries.
+# - `goModCacheHash` (optional): When provided, pre-downloads all Go modules
+#   into a local GOPROXY FOD (`go mod download all`) and passes
+#   `--repo_env=GOPROXY=file://...` to `bazelVendor` so `gazelle`'s
+#   `go_repository` rules can run offline without per-module `repoHashes`.
 { lib }:
-{ }:
+{
+  # Hash of the local GOPROXY cache FOD produced by `go mod download all`.
+  goModCacheHash ? null,
+  # Subdirectory within `src` containing `go.mod` / `go.sum`.
+  goModSubdir ? ".",
+  # Optional Go package override (defaults to `pkgs.go`).
+  go ? null,
+}:
 let
   goDownloadSdk = {
     matchers = [
@@ -79,7 +90,50 @@ let
         repositoryCacheFiles = lib.optional (sdkDrv != null) sdkDrv;
       };
   };
+  goModCache = {
+    matchers = [ ];
+    bazelCommonArgs =
+      {
+        pkgs,
+        src,
+      }:
+      let
+        goPkg = if go != null then go else pkgs.go;
+        cacheDrv = pkgs.stdenvNoCC.mkDerivation {
+          name = "genovese-go-mod-cache";
+          inherit src;
+          nativeBuildInputs = [
+            goPkg
+            pkgs.cacert
+          ];
+          outputHashMode = "recursive";
+          outputHashAlgo = "sha256";
+          outputHash = goModCacheHash;
+
+          buildPhase = ''
+            export HOME="$TMPDIR/home"
+            export GOPATH="$TMPDIR/gopath"
+            export GOMODCACHE="$TMPDIR/gomodcache"
+            export GOCACHE="$TMPDIR/gocache"
+            export GOPROXY="https://proxy.golang.org,direct"
+            export GOSUMDB="off"
+            mkdir -p "$HOME" "$GOPATH" "$GOMODCACHE" "$GOCACHE"
+            (cd ${lib.escapeShellArg goModSubdir} && go mod download all)
+          '';
+
+          installPhase = ''
+            mkdir -p "$out"
+            cp -r "$GOMODCACHE/cache/download/." "$out/"
+            find "$out" -name '*.lock' -delete
+          '';
+        };
+      in
+      [
+        "--repo_env=GOPROXY=file://${cacheDrv},https://proxy.golang.org,direct"
+      ];
+  };
 in
 [
   goDownloadSdk
 ]
+++ lib.optional (goModCacheHash != null) goModCache
