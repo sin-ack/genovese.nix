@@ -14,6 +14,7 @@
   gerrit = import ./gerrit { inherit pkgs genovese; };
   gvisor = import ./gvisor { inherit pkgs genovese; };
   jsonnet = import ./jsonnet { inherit pkgs genovese; };
+  openxla = import ./openxla { inherit pkgs genovese; };
   protobuf = import ./protobuf { inherit pkgs genovese; };
   quiche = import ./quiche { inherit pkgs genovese; };
   re2 = import ./re2 { inherit pkgs genovese; };

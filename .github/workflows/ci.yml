@@ -122,6 +122,7 @@ jobs:
           - gerrit
           - gvisor
           - jsonnet
+          - openxla
           - protobuf
           - quiche
           - re2
