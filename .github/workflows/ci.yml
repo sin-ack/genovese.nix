@@ -118,6 +118,7 @@ jobs:
           - buildbarn
           - buildbuddy
           - dagger
+          - gerrit
           - jsonnet
           - protobuf
           - quiche

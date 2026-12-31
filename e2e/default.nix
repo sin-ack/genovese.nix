@@ -10,6 +10,7 @@
   buildbarn = import ./buildbarn { inherit pkgs genovese; };
   buildbuddy = import ./buildbuddy { inherit pkgs genovese; };
   dagger = import ./dagger { inherit pkgs genovese; };
+  gerrit = import ./gerrit { inherit pkgs genovese; };
   jsonnet = import ./jsonnet { inherit pkgs genovese; };
   protobuf = import ./protobuf { inherit pkgs genovese; };
   quiche = import ./quiche { inherit pkgs genovese; };
