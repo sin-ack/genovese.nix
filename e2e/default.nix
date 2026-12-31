@@ -16,4 +16,5 @@
   protobuf = import ./protobuf { inherit pkgs genovese; };
   quiche = import ./quiche { inherit pkgs genovese; };
   re2 = import ./re2 { inherit pkgs genovese; };
+  selenium = import ./selenium { inherit pkgs genovese; };
 }

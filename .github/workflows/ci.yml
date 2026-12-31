@@ -124,6 +124,7 @@ jobs:
           - protobuf
           - quiche
           - re2
+          - selenium
 
     steps:
       - uses: actions/checkout@v4
