@@ -169,6 +169,14 @@
   # are not recorded in `MODULE.bazel.lock` and cannot be intercepted as
   # repository rules).
   extraRepositoryCacheFiles ? [ ],
+  # Whether to unpack the source directory before attempting a build.  This will
+  # incur one source-tree copy per attempt.
+  #
+  # This might be required if, for some reason, your build writes to the source
+  # directory (through a Bazel BES/execution log option, through a workspace
+  # status file, etc.).  It is recommended to fix your build to not do this
+  # (or to put it behind a config) instead.
+  unpackSourceDir ? false,
 }:
 if !builtins.pathExists "${src}/MODULE.bazel" then
   throw "Workspace does not contain a MODULE.bazel.  Make sure src points to the root of a Bzlmod workspace."
@@ -465,6 +473,7 @@ else
       materializers
       ;
     repoHashes = effectiveRepoHashes;
+    inherit unpackSourceDir;
 
     attempt = 1;
     inherit (stage1Materializations)

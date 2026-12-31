@@ -36,6 +36,7 @@ g.lib.bazelBuild {
     targets = [ target ];
     nativeBuildInputs = commonNativeBuildInputs;
     bazelCommonArgs = [ "--bes_backend=" ];
+    unpackSourceDir = true;
 
     materializers = [
       (g.contrib.materializers.rules_go { })

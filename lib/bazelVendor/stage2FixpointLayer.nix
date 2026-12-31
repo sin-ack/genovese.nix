@@ -47,6 +47,7 @@ let
       targets,
       maxAttempts,
       repoHashes,
+      unpackSourceDir,
       materializers,
       attempt,
       repositoryCacheFiles,
@@ -88,13 +89,13 @@ let
           repositoryCache = currentRepositoryCache;
           vendorDir = currentVendorDir;
 
-          phases = [
-            "unpackPhase"
-            "installPhase"
-          ];
+          # TODO: Maybe instead of unpacking, construct a symlink farm.
+          phases = (lib.optional unpackSourceDir "unpackPhase") ++ [ "installPhase" ];
 
           installPhase = ''
             runHook preInstall
+
+            ${lib.optionalString (!unpackSourceDir) ''cd "$src"''}
 
             mkdir -p "$out"
             if bazel ${startupArgs} build ${lib.concatStringsSep " " targets} \
