@@ -255,6 +255,7 @@ let
           make "-j''${NIX_BUILD_CORES:-1}" ${lib.escapeShellArgs makeFlags} all-gcc
           make "-j''${NIX_BUILD_CORES:-1}" ${lib.escapeShellArgs makeFlags} all-target-libgcc
           make "-j''${NIX_BUILD_CORES:-1}" ${lib.escapeShellArgs makeFlags} all-target-libstdc++-v3
+          make "-j''${NIX_BUILD_CORES:-1}" ${lib.escapeShellArgs makeFlags} all-target-libatomic
           runHook postBuild
         '';
 
@@ -263,14 +264,20 @@ let
 
         libstdcxx="$(find . -type f -name 'libstdc++.so.6.[0-9]*' -not -name '*-gdb.py' -print -quit)"
         libgcc_s="$(find . -type f -name 'libgcc_s.so.1' -print -quit)"
+        libatomic="$(find . -type f -name 'libatomic.so.1.[0-9]*' -print -quit)"
 
         mkdir -p $out/lib
         install -m755 "$libstdcxx" $out/lib/
         install -m755 "$libgcc_s" $out/lib/
+        install -m755 "$libatomic" $out/lib/
 
         libstdcxxName="$(basename "$libstdcxx")"
         ln -s "$libstdcxxName" $out/lib/libstdc++.so.6
         ln -s "$libstdcxxName" $out/lib/libstdc++.so
+
+        libatomicName="$(basename "$libatomic")"
+        ln -s "$libatomicName" $out/lib/libatomic.so.1
+        ln -s "$libatomicName" $out/lib/libatomic.so
 
         runHook postInstall
       '';
@@ -280,6 +287,7 @@ let
         libraries = [
           "libstdc++.so.6"
           "libgcc_s.so.1"
+          "libatomic.so.1"
         ];
       };
 
