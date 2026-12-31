@@ -370,13 +370,13 @@ else
     materializationOf = import ./materializationOf.nix {
       inherit lib builtinMaterializers labelToLocalPath;
     };
-    materializeVendorDir = import ./materializeVendorDir.nix { inherit lib mkBazelDerivation; };
+    materializeVendorDirs = import ./materializeVendorDirs.nix { inherit lib mkBazelDerivation; };
     materializeManyRepos = import ./materializeManyRepos.nix {
       inherit
         lib
         mkRepositoryCache
         mkVendorDir
-        materializeVendorDir
+        materializeVendorDirs
         ;
     };
     stage2FixpointLayer = import ./stage2FixpointLayer.nix {
@@ -420,6 +420,8 @@ else
       );
       baseRepositoryCacheFiles = (lib.attrValues stage1RegistryFiles) ++ stage1Sources;
       baseVendorRepos = { };
+      baseVendorRepoBatches = [ ];
+      baseBatchedRepoNames = { };
       discoveredRepoSpecs = stage1RepoSpecs;
     };
   in
@@ -439,6 +441,11 @@ else
     repoHashes = effectiveRepoHashes;
 
     attempt = 1;
-    inherit (stage1Materializations) repositoryCacheFiles vendorRepos;
+    inherit (stage1Materializations)
+      repositoryCacheFiles
+      vendorRepos
+      vendorRepoBatches
+      batchedRepoNames
+      ;
     discoveredRepoSpecs = { };
   }

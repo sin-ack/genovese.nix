@@ -51,6 +51,8 @@ let
       attempt,
       repositoryCacheFiles,
       vendorRepos,
+      vendorRepoBatches,
+      batchedRepoNames,
       discoveredRepoSpecs,
     }@args:
     if attempt > maxAttempts then
@@ -62,14 +64,16 @@ let
       ''
     else
       let
-        inherit (pkgs) lib;
-
         currentRepositoryCache = mkRepositoryCache "bzlmod-stage2-repo-cache" repositoryCacheFiles;
         currentVendorDir = mkVendorDir {
           inherit pkgs;
           name = "bzlmod-stage2-vendor-dir";
           repos = vendorRepos;
+          batches = vendorRepoBatches;
         };
+
+        repoAlreadyMaterialized =
+          canonicalName: !(vendorRepos ? ${canonicalName}) && !(batchedRepoNames ? ${canonicalName});
 
         buildAttempt = mkBazelDerivation {
           pname = "bzlmod-stage2-build-attempt";
@@ -277,9 +281,7 @@ let
               builtins.unsafeDiscardStringContext (builtins.readFile "${buildAttempt}/external-repos.txt")
             )
           );
-          missingMaterializedRepos = lib.filter (
-            canonicalName: !(vendorRepos ? ${canonicalName})
-          ) allMaterializedRepos;
+          missingMaterializedRepos = lib.filter repoAlreadyMaterialized allMaterializedRepos;
 
           finalBatch = materializeManyRepos {
             inherit
@@ -295,6 +297,8 @@ let
             canonicalNames = missingMaterializedRepos;
             baseRepositoryCacheFiles = repositoryCacheFiles;
             baseVendorRepos = vendorRepos;
+            baseVendorRepoBatches = vendorRepoBatches;
+            baseBatchedRepoNames = batchedRepoNames;
             discoveredRepoSpecs = nextDiscoveredRepoSpecs;
           };
         in
@@ -302,6 +306,7 @@ let
           inherit pkgs;
           name = "genovese-bazel-vendor";
           repos = finalBatch.vendorRepos;
+          batches = finalBatch.vendorRepoBatches;
         }).overrideAttrs
           {
             passthru.repositoryCache = finalBatch.repositoryCache;
@@ -314,7 +319,7 @@ let
             )
           );
 
-          reposToMaterialize = lib.filter (canonicalName: !(vendorRepos ? ${canonicalName})) failedRepoNames;
+          reposToMaterialize = lib.filter repoAlreadyMaterialized failedRepoNames;
         in
         if failedRepoNames == [ ] then
           throw ''
@@ -355,6 +360,8 @@ let
               canonicalNames = reposToMaterialize;
               baseRepositoryCacheFiles = repositoryCacheFiles;
               baseVendorRepos = vendorRepos;
+              baseVendorRepoBatches = vendorRepoBatches;
+              baseBatchedRepoNames = batchedRepoNames;
               discoveredRepoSpecs = nextDiscoveredRepoSpecs;
             };
           in
@@ -362,8 +369,12 @@ let
             args
             // {
               attempt = attempt + 1;
-              repositoryCacheFiles = materializationResult.repositoryCacheFiles;
-              vendorRepos = materializationResult.vendorRepos;
+              inherit (materializationResult)
+                repositoryCacheFiles
+                vendorRepos
+                vendorRepoBatches
+                batchedRepoNames
+                ;
               discoveredRepoSpecs = nextDiscoveredRepoSpecs;
             }
           );
