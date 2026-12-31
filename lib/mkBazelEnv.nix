@@ -444,6 +444,13 @@ else
         export GENOVESE_BAZEL_ENV_RESTORE_SIGNALS="''${restoreSignals[*]}"
         trap "" HUP INT QUIT
 
+        # Provide /var/tmp inside Nix build sandboxes where /var is absent;
+        # standard Linux tools and Bazel configs (e.g.
+        # `--sandbox_add_mount_pair=/var/tmp`) expect /var/tmp to exist.
+        if [[ -n "''${NIX_BUILD_TOP:-}" && ! -e /var/tmp ]]; then
+          postMountArgs+=(--tmpfs /var/tmp)
+        fi
+
         # Finally, actually execute the sandbox.
         exec bwrap \
           "''${mountArgs[@]}" \
