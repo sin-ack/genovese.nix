@@ -90,6 +90,7 @@
           default = pkgs.mkShell {
             packages = [
               (genovese.lib.bazelFor pkgs)
+              pkgs.nixfmt
               tack
               rustToolchain
             ];
