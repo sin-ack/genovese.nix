@@ -119,9 +119,20 @@ else
       ];
     };
 
+    # Nix build sandboxes do not provide /etc/os-release, which some Bazel
+    # repository rules (such as toolchains_llvm) read unconditionally on Linux.
+    # Because etcEnv is layered below the host's /etc, this is only visible when
+    # /etc/os-release is absent.
+    fallbackOsRelease = pkgs.writeTextDir "etc/os-release" ''
+      NAME="Nix"
+      ID=nixos
+    '';
+
     etcEnv = pkgs.buildEnv {
       name = "bazel-unhermetic-etc-env";
-      paths = unhermeticNativeBuildInputs pkgs;
+      paths = (unhermeticNativeBuildInputs pkgs) ++ [
+        (pkgs.lib.lowPrio fallbackOsRelease)
+      ];
       pathsToLink = [ "/etc" ];
       extraOutputsToInstall = [ "out" ];
     };
