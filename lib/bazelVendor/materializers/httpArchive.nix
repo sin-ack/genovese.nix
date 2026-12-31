@@ -195,11 +195,25 @@ let
           cp --no-preserve=mode "${f.drv}" "$out/${f.path}"
           chmod +x "$out/${f.path}"
         '') remoteFiles)
+        + (lib.optionalString needPatch ''
+          apply_patch() {
+            local patchFile="$1"
+            shift
+            if patch --dry-run --no-backup-if-mismatch "$@" < "$patchFile" >/dev/null 2>&1; then
+              patch --no-backup-if-mismatch "$@" < "$patchFile"
+            else
+              # Bazel's built-in PatchUtil does not anchor asymmetric-context hunks
+              # (where prefix_context > suffix_context) to EOF, whereas GNU patch
+              # requires fuzz >= (prefix_context - suffix_context) to match them.
+              patch --no-backup-if-mismatch --fuzz=3 "$@" < "$patchFile"
+            fi
+          }
+        '')
         + (lib.optionalString (remotePatches != [ ]) ''
           (
             cd "$out"
             for patchFile in ${lib.escapeShellArgs remotePatches}; do
-              patch --no-backup-if-mismatch -p${toString remotePatchStrip} < "$patchFile"
+              apply_patch "$patchFile" -p${toString remotePatchStrip}
             done
           )
         '')
@@ -211,7 +225,7 @@ let
           (
             cd "$out"
             for patchFile in ${lib.escapeShellArgs localPatches}; do
-              patch --no-backup-if-mismatch ${lib.escapeShellArgs effectivePatchArgs} < "$patchFile"
+              apply_patch "$patchFile" ${lib.escapeShellArgs effectivePatchArgs}
             done
           )
         '')
