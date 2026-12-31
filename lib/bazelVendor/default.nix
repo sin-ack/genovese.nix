@@ -127,6 +127,11 @@
   #   the rule.
   # - materialize: The materializer function, see below.
   #
+  # A materializer may also optionally define:
+  # - bazelCommonArgs: Either a list of strings or a function `{ pkgs, src }`
+  #   returning a list of strings, appended to `bazelCommonArgs` for every Bazel
+  #   invocation during vendoring.
+  #
   # The materializer function must accept an attrset with the following
   # attributes:
   # - pkgs: The Nixpkgs package set passed to `bazelVendor`.
@@ -393,8 +398,22 @@ else
 
     # --- Bootstrap ---
 
+    flatMaterializers = lib.flatten materializers;
+    materializerCommonArgs = lib.concatMap (
+      m:
+      if m ? bazelCommonArgs then
+        if builtins.isFunction m.bazelCommonArgs then
+          m.bazelCommonArgs { inherit pkgs src; }
+        else
+          m.bazelCommonArgs
+      else
+        [ ]
+    ) flatMaterializers;
+
     startupArgs = lib.escapeShellArgs (commonBazelStartupArgs ++ bazelStartupArgs);
-    commonArgs = lib.escapeShellArgs (commonBazelCommonArgs ++ bazelCommonArgs);
+    commonArgs = lib.escapeShellArgs (
+      commonBazelCommonArgs ++ bazelCommonArgs ++ materializerCommonArgs
+    );
     buildArgs = lib.escapeShellArgs (commonBazelBuildArgs ++ bazelBuildArgs);
 
     effectiveRepoHashes =
