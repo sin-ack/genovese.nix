@@ -49,8 +49,11 @@ let
     "compilationMode"
   ];
 
+  vendorDir = args.vendorDir or null;
+  vendorCommonArgs = if vendorDir != null then vendorDir.bazelCommonArgs or [ ] else [ ];
+
   startupArgs = lib.escapeShellArgs (commonBazelStartupArgs ++ bazelStartupArgs);
-  commonArgs = lib.escapeShellArgs (commonBazelCommonArgs ++ bazelCommonArgs);
+  commonArgs = lib.escapeShellArgs (commonBazelCommonArgs ++ vendorCommonArgs ++ bazelCommonArgs);
   testArgs = lib.escapeShellArgs (commonBazelTestArgs ++ bazelTestArgs);
 
   testTargets = lib.escapeShellArgs targets;

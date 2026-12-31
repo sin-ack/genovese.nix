@@ -73,9 +73,13 @@ let
     "testsCompilationMode"
   ];
 
+  vendorDir = args.vendorDir or null;
+  vendorCommonArgs = if vendorDir != null then vendorDir.bazelCommonArgs or [ ] else [ ];
+
   startupArgs = lib.escapeShellArgs (commonBazelStartupArgs ++ bazelStartupArgs);
   commonArgs = lib.escapeShellArgs (
     commonBazelCommonArgs
+    ++ vendorCommonArgs
     ++ bazelCommonArgs
     ++
       # --remote_download_toplevel is the default in Bazel 8+, but we add it again

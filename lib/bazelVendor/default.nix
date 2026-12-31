@@ -444,7 +444,7 @@ else
       discoveredRepoSpecs = stage1RepoSpecs;
     };
   in
-  stage2FixpointLayer {
+  (stage2FixpointLayer {
     inherit
       pkgs
       src
@@ -467,4 +467,9 @@ else
       batchedRepoNames
       ;
     discoveredRepoSpecs = { };
-  }
+  }).overrideAttrs
+    (old: {
+      passthru = (old.passthru or { }) // {
+        bazelCommonArgs = materializerCommonArgs;
+      };
+    })
