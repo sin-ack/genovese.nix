@@ -118,6 +118,7 @@ jobs:
           - buildbarn
           - buildbuddy
           - dagger
+          - distroless
           - gerrit
           - jsonnet
           - protobuf
