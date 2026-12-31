@@ -163,6 +163,12 @@
   # - repositoryCacheFiles: A list of derivations or {drv, canonicalId} attrsets
   #   that will be materialized as part of the Bazel repository cache.
   materializers ? [ ],
+  # Extra fixed-output derivations (such as `pkgs.fetchurl`) to pre-populate
+  # into Bazel's `--repository_cache`.  Useful for `reproducible = True` module
+  # extensions that call `module_ctx.download()` with a pinned `sha256` (which
+  # are not recorded in `MODULE.bazel.lock` and cannot be intercepted as
+  # repository rules).
+  extraRepositoryCacheFiles ? [ ],
 }:
 if !builtins.pathExists "${src}/MODULE.bazel" then
   throw "Workspace does not contain a MODULE.bazel.  Make sure src points to the root of a Bzlmod workspace."
@@ -437,7 +443,8 @@ else
       canonicalNames = lib.unique (
         (lib.attrNames stage1RepoSpecs) ++ (builtins.attrNames effectiveRepoHashes)
       );
-      baseRepositoryCacheFiles = (lib.attrValues stage1RegistryFiles) ++ stage1Sources;
+      baseRepositoryCacheFiles =
+        (lib.attrValues stage1RegistryFiles) ++ stage1Sources ++ extraRepositoryCacheFiles;
       baseVendorRepos = { };
       baseVendorRepoBatches = [ ];
       baseBatchedRepoNames = { };
