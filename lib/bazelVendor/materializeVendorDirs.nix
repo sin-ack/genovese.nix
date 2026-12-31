@@ -49,37 +49,59 @@ let
     # - Symlinks into the source tree or vendor directory (depending on the
     #   target repository) otherwise.
     #
-    # Usage: fixupBazelExternal [canonical name of repo] ["true" or "false", whether the repo is fetched via FOD]
+    # Usage: fixupBazelExternal [path to copied repo dir] [canonical name of repo] ["true" or "false", whether the repo is fetched via FOD]
     fixupBazelExternal() {
-      local canonicalName="$1"
-      local useCopy="$2"
-      shift 2
+      local repoDir="$1"
+      local canonicalName="$2"
+      local useCopy="$3"
+      shift 3
 
       while IFS= read -r -d "" link; do
         target="$(readlink "$link")"
+        local linkUseCopy="$useCopy"
+        local resolved=""
         if [[ "$target" =~ ^(\.\./)+bazel-external/([^/]+)/(.*)$ ]]; then
           targetRepo="''${BASH_REMATCH[2]}"
           targetSubpath="''${BASH_REMATCH[3]}"
-          resolved=""
           if [[ "$targetRepo" = "_main" ]]; then
             resolved="${src}/$targetSubpath"
           elif [[ -e "$BAZEL_VENDOR_DIR/$targetRepo/$targetSubpath" ]]; then
             resolved="$(readlink -f "$BAZEL_VENDOR_DIR/$targetRepo/$targetSubpath")"
           elif [[ -e "$BAZEL_VENDOR_DIR/bazel-external/$targetRepo/$targetSubpath" ]]; then
             resolved="$(readlink -f "$BAZEL_VENDOR_DIR/bazel-external/$targetRepo/$targetSubpath")"
-            useCopy=true
+            linkUseCopy=true
           fi
-          if [[ -n "$resolved" && -e "$resolved" ]]; then
-            chmod u+w "$(dirname "$link")"
-            rm -f "$link"
-            if $useCopy; then
-              cp -rL --no-preserve=mode "$resolved" "$link"
-            else
-              ln -s "$resolved" "$link"
+        elif [[ "$target" == ../* ]]; then
+          local relLink="''${link#"$repoDir/"}"
+          local virtualLinkDir
+          virtualLinkDir="$(dirname "$BAZEL_VENDOR_DIR/$canonicalName/$relLink")"
+          local virtualTarget
+          virtualTarget="$(realpath -m "$virtualLinkDir/$target")"
+          if [[ "$virtualTarget" == "$BAZEL_VENDOR_DIR/"* ]]; then
+            local relVendor="''${virtualTarget#"$BAZEL_VENDOR_DIR/"}"
+            local targetRepo="''${relVendor%%/*}"
+            if [[ "$targetRepo" != "$canonicalName" && "$targetRepo" != "bazel-external" && -e "$virtualTarget" ]]; then
+              local candidate
+              candidate="$(readlink -f "$virtualTarget")"
+              # Only rewrite symlinks that resolve to an already-materialized
+              # Nix store path; symlinks to sibling repos in the same batch
+              # already resolve inside $out/repos/.
+              if [[ "$candidate" == /nix/store/* ]]; then
+                resolved="$candidate"
+              fi
             fi
           fi
         fi
-      done < <(find "$out" -type l -print0)
+        if [[ -n "$resolved" && -e "$resolved" ]]; then
+          chmod u+w "$(dirname "$link")"
+          rm -f "$link"
+          if $linkUseCopy; then
+            cp -rL --no-preserve=mode "$resolved" "$link"
+          else
+            ln -s "$resolved" "$link"
+          fi
+        fi
+      done < <(find "$repoDir" -type l -print0)
     }
 
     joinStrings() {
@@ -151,7 +173,7 @@ let
 
         if [[ -d "$BAZEL_VENDOR_DIR/${canonicalName}" ]]; then
           cp -r --reflink=auto "$BAZEL_VENDOR_DIR/${canonicalName}" "$out"
-          fixupBazelExternal ${lib.escapeShellArg canonicalName} true
+          fixupBazelExternal "$out" ${lib.escapeShellArg canonicalName} true
         else
           # If `bazel vendor` succeeded yet there is no repo, it is likely
           # that this repository was called wih `local = True` or
@@ -302,7 +324,7 @@ in
           if [[ -d "$BAZEL_VENDOR_DIR/$canonicalName" ]]; then
             cp -r --reflink=auto "$BAZEL_VENDOR_DIR/$canonicalName" "$out/repos/"
             # FIXME: Maybe do it as a second pass after the repo batch has settled?
-            fixupBazelExternal "$canonicalName" false
+            fixupBazelExternal "$out/repos/$canonicalName" "$canonicalName" false
           fi
 
           # Same as above: if the repo was not vendored, then it's immaterial.
