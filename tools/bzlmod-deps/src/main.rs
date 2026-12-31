@@ -920,7 +920,121 @@ fn normalize_local_label(label: String, root_repo_name: Option<&str>) -> String 
     label
 }
 
+fn label_to_relative_path(label: &str, root_repo_name: Option<&str>) -> Option<PathBuf> {
+    let normalized = normalize_local_label(label.to_string(), root_repo_name);
+    if normalized.starts_with('@')
+        && !normalized.starts_with("@//")
+        && !normalized.starts_with("@@//")
+    {
+        return None;
+    }
+
+    let stripped = normalized
+        .strip_prefix("@@//")
+        .or_else(|| normalized.strip_prefix("@//"))
+        .or_else(|| normalized.strip_prefix("//"))
+        .or_else(|| normalized.strip_prefix(':'))
+        .unwrap_or(&normalized);
+
+    let rel = match stripped.split_once(':') {
+        Some(("", target)) => target.to_string(),
+        Some((pkg, target)) => format!("{pkg}/{target}"),
+        None => stripped.to_string(),
+    };
+    Some(PathBuf::from(rel))
+}
+
+fn extract_include_label(expr: &ExprP<AstNoPayload>) -> Option<String> {
+    let ExprP::Call(reference, args) = expr else {
+        return None;
+    };
+    let Spanned {
+        node:
+            ExprP::Identifier(Spanned {
+                node: IdentP { ident, payload: () },
+                ..
+            }),
+        ..
+    } = &**reference
+    else {
+        return None;
+    };
+
+    if ident.as_str() != "include" {
+        return None;
+    }
+
+    for Spanned { node: arg, .. } in &args.args {
+        let value = match arg {
+            ArgumentP::Positional(Spanned { node, .. }) => node,
+            ArgumentP::Named(Spanned { node: name, .. }, Spanned { node, .. })
+                if name.as_str() == "label" =>
+            {
+                node
+            }
+            _ => continue,
+        };
+
+        if let ExprP::Literal(AstLiteral::String(Spanned { node: s, .. })) = value {
+            return Some(s.clone());
+        }
+    }
+
+    None
+}
+
 fn parse_module(path: &Path) -> misstep::Result<()> {
+    let root_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut root_repo_name: Option<String> = None;
+    let mut modules = HashMap::new();
+    let mut visited = std::collections::HashSet::new();
+
+    parse_module_file(
+        path,
+        root_dir,
+        &mut root_repo_name,
+        &mut modules,
+        &mut visited,
+    )?;
+
+    println!("{{");
+    println!("  fileSource,");
+    println!("  gitSource,");
+    println!("  archiveSource,");
+    println!("  registrySource,");
+    println!("}}:");
+    println!("{{");
+    println!("  modules = [");
+
+    for (module_name, source) in modules {
+        let canonical_name = canonical_repo_name(&module_name);
+        println!("    {{");
+        println!("      name = {};", NixExpr::String(module_name));
+        println!(
+            "      canonicalName = {};",
+            NixExpr::String(canonical_name.clone())
+        );
+        println!("      source = {};", source.to_nix(&canonical_name));
+        println!("    }}");
+    }
+
+    println!("  ];");
+    println!("}}");
+
+    Ok(())
+}
+
+fn parse_module_file(
+    path: &Path,
+    root_dir: &Path,
+    root_repo_name: &mut Option<String>,
+    modules: &mut HashMap<String, ModuleSource>,
+    visited: &mut std::collections::HashSet<PathBuf>,
+) -> misstep::Result<()> {
+    if !visited.insert(path.to_path_buf()) {
+        return Ok(());
+    }
+
     let module = AstModule::parse_file(path, &MODULE_BAZEL_DIALECT).map_err(into_misstep)?;
     tracing::trace!(?module, "Parsed AST module");
 
@@ -937,9 +1051,6 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
     };
     tracing::trace!(?stmts, "Normalized statements");
 
-    let mut root_repo_name: Option<String> = None;
-    let mut modules = HashMap::new();
-
     for stmt in stmts {
         let Spanned {
             node: StmtP::Expression(Spanned { node: expr, .. }),
@@ -950,6 +1061,22 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
             continue;
         };
 
+        if let Some(include_label) = extract_include_label(expr) {
+            if let Some(rel_path) =
+                label_to_relative_path(&include_label, root_repo_name.as_deref())
+            {
+                let included_path = root_dir.join(rel_path);
+                tracing::debug!(?include_label, ?included_path, "Following include()");
+                parse_module_file(&included_path, root_dir, root_repo_name, modules, visited)?;
+            } else {
+                tracing::warn!(
+                    ?include_label,
+                    "Ignoring non-root include() label in MODULE.bazel"
+                );
+            }
+            continue;
+        }
+
         parse_call!(expr, {
             module(
                 name: Option<String> = None,
@@ -959,7 +1086,7 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
                 bazel_compatibility: ignored,
             ) => {
                 tracing::debug!(?name, ?repo_name, "Parsed module()");
-                root_repo_name = repo_name.or(name);
+                *root_repo_name = repo_name.or(name);
             },
             // Since we're parsing the top-level MODULE.bazel, we must
             // include dev_deps as well, so we don't handle it here.  We
@@ -1382,30 +1509,6 @@ fn parse_module(path: &Path) -> misstep::Result<()> {
         });
     }
 
-    println!("{{");
-    println!("  fileSource,");
-    println!("  gitSource,");
-    println!("  archiveSource,");
-    println!("  registrySource,");
-    println!("}}:");
-    println!("{{");
-    println!("  modules = [");
-
-    for (module_name, source) in modules {
-        let canonical_name = canonical_repo_name(&module_name);
-        println!("    {{");
-        println!("      name = {};", NixExpr::String(module_name));
-        println!(
-            "      canonicalName = {};",
-            NixExpr::String(canonical_name.clone())
-        );
-        println!("      source = {};", source.to_nix(&canonical_name));
-        println!("    }}");
-    }
-
-    println!("  ];");
-    println!("}}");
-
     Ok(())
 }
 
@@ -1447,5 +1550,25 @@ mod tests {
             Command::try_parse_from(["repo-definitions", "repo.dump"]),
             Ok(Command::RepoDefinitions { path }) if path == Path::new("repo.dump")
         ));
+    }
+
+    #[test]
+    fn resolves_include_labels() {
+        assert_eq!(
+            label_to_relative_path("//tools:bazlets.MODULE.bazel", Some("gerrit")),
+            Some(PathBuf::from("tools/bazlets.MODULE.bazel"))
+        );
+        assert_eq!(
+            label_to_relative_path(":extra.MODULE.bazel", Some("gerrit")),
+            Some(PathBuf::from("extra.MODULE.bazel"))
+        );
+        assert_eq!(
+            label_to_relative_path("@gerrit//sub:a.MODULE.bazel", Some("gerrit")),
+            Some(PathBuf::from("sub/a.MODULE.bazel"))
+        );
+        assert_eq!(
+            label_to_relative_path("@other//sub:a.MODULE.bazel", Some("gerrit")),
+            None
+        );
     }
 }
