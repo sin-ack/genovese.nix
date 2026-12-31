@@ -20,4 +20,5 @@
   quiche = import ./quiche { inherit pkgs genovese; };
   re2 = import ./re2 { inherit pkgs genovese; };
   selenium = import ./selenium { inherit pkgs genovese; };
+  zml = import ./zml { inherit pkgs genovese; };
 }
