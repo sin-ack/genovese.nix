@@ -253,10 +253,15 @@ else
           # to fail with EPERM for workspaces that set
           # '--nosandbox_default_allow_network' (e.g. 'bazelrc-preset.bzl').
           common --sandbox_default_allow_network
-          # On Darwin, Nix's build sandbox already runs inside 'sandbox-exec'
-          # and macOS forbids nested 'sandbox-exec' ('sandbox_apply: Operation
-          # not permitted'), so disable Bazel's 'darwin-sandbox'.
-          ${lib.optionalString pkgs.stdenv.buildPlatform.isDarwin "build --spawn_strategy=local"}
+          ${lib.optionalString pkgs.stdenv.buildPlatform.isDarwin ''
+            # On Darwin, Nix's build sandbox already runs inside 'sandbox-exec'
+            # and macOS forbids nested 'sandbox-exec' ('sandbox_apply: Operation
+            # not permitted'), so disable Bazel's 'darwin-sandbox'.
+            build --spawn_strategy=local
+            # JVM's own user.home does not seem to respect the HOME environment
+            # variable on Darwin, so force it to do so.
+            startup --host_jvm_args=-Duser.home=$HOME
+          ''}
 
           # Make Bazel's build output more compatible with 'nix build' and
           # '--print-build-logs' output (since Nix logs are append-only rather
