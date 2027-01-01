@@ -113,5 +113,9 @@ g.lib.bazelBuild {
         "rules_zig++zig+zig_0.17.1_x86_64-linux" = "sha256-VTafq7H2JDeZAaKRQ39fXnMpb/6zCYoDIVXyDN22Gls=";
       };
     };
+    gitOverrideHashes = {
+      "https://github.com/iree-org/iree.git@4d4e97d00f099a21f38eeff26f82a6d9e3643a11" =
+        "sha256-2xEA3kGugCt42X7dGEm8y/Rtz2sEYzDw2Y+WzQ4d5AU=";
+    };
   };
 }
