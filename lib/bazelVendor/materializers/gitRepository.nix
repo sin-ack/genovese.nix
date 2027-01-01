@@ -17,6 +17,7 @@ let
     }@args:
     let
       gitOverrideHash = gitOverrideHashes."${remote}@${commit}" or null;
+      sparseCheckout = args.sparseCheckout or [ ];
 
       source =
         if gitOverrideHash != null then
@@ -26,7 +27,8 @@ let
             outputHash = gitOverrideHash;
             fetchSubmodules = initSubmodules || recursiveInitSubmodules;
             leaveDotGit = false;
-            sparseCheckout = args.sparseCheckout or [ ];
+            inherit sparseCheckout;
+            nonConeMode = sparseCheckout != [ ];
           }
         else
           let
