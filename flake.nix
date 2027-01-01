@@ -29,6 +29,18 @@
         inherit lib;
         inherit (inputs) fenix crane;
       };
+
+      docsFor =
+        buildSystem:
+        let
+          pkgs = pkgsForBuild.${buildSystem};
+        in
+        lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          docs = pkgs.callPackage ./docs {
+            ndg = inputs.ndg.packages.${buildSystem}.default;
+            version = (lib.importTOML ./Cargo.toml).workspace.package.version;
+          };
+        };
     in
     {
       lib = genovese;
@@ -38,7 +50,9 @@
       # to use `lib.bazelBuild`, `lib.bazelTest`, etc. instead of invoking the
       # Bazel derivations directly as they provide a more Nix-friendly interface
       # for configuring your Bazel builds.
-      packages = forAllBuildSystems (buildSystem: genovese.mkPackages pkgsForBuild.${buildSystem});
+      packages = forAllBuildSystems (
+        buildSystem: genovese.mkPackages pkgsForBuild.${buildSystem} // docsFor buildSystem
+      );
 
       formatter = forAllBuildSystems (buildSystem: pkgsForBuild.${buildSystem}.nixfmt-tree);
 
@@ -48,7 +62,7 @@
           pkgs = pkgsForBuild.${buildSystem};
           gitignoreSrc = import inputs.gitignoreSrc { inherit (pkgs) lib; };
         in
-        lib.concatMapAttrs (
+        (lib.concatMapAttrs (
           majorVersion: fullVersion:
           let
             suite = import ./tests {
@@ -58,7 +72,8 @@
             };
           in
           lib.mapAttrs' (name: value: lib.nameValuePair "bazel${majorVersion}-${name}" value) suite
-        ) genovese.versions.latest
+        ) genovese.versions.latest)
+        // docsFor buildSystem
       );
 
       e2e = forAllBuildSystems (
@@ -93,6 +108,9 @@
               pkgs.nixfmt
               tack
               rustToolchain
+            ]
+            ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              inputs.ndg.packages.${buildSystem}.default
             ];
           };
         }

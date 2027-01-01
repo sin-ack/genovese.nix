@@ -3,6 +3,7 @@
     "crane": "github:ipetkov/crane",
     "fenix": "github:nix-community/fenix/monthly",
     "gitignoreSrc": "github:hercules-ci/gitignore.nix",
+    "ndg": "github:feel-co/ndg",
     "nixpkgs": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst",
     "tack": "github:manic-systems/tack"
   },
@@ -32,6 +33,17 @@
     "narHash": "sha256-XmjITeZNMTQXGhhww6ed/Wacy2KzD6svioyCX7pkUu4=",
     "lastModified": 1762808025,
     "public": true
+  },
+  "ndg": {
+    "type": "github",
+    "owner": "feel-co",
+    "repo": "ndg",
+    "rev": "beea6100b2ea4f1c0b24151aa8fe17402ca3acba",
+    "narHash": "sha256-BjReQjJR7LJxHmkqLIGEvulq/vvv8bzgGtK0J8CvAvk=",
+    "lastModified": 1791027158,
+    "public": true,
+    "tag": "v2.10.2",
+    "version": "2.10.2"
   },
   "nixpkgs": {
     "type": "tarball",

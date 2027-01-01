@@ -1,0 +1,31 @@
+# NDG configuration for genovese.nix documentation.
+input_dir = "."
+output_dir = "build/docs"
+
+title = "genovese.nix"
+footer_text = "Generated with NDG"
+revision = "main"
+highlight_code = true
+generate_anchors = true
+
+[index]
+use_readme = true
+
+[anchor]
+on_duplicate = "deduplicate"
+
+[meta.tags]
+description = "Fresh, unadulterated Bazel right in your Nix!"
+keywords = "bazel,nix,nixos,bzlmod,vendor mode"
+
+[search]
+enable = true
+max_heading_level = 3
+
+[sidebar]
+ordering = "custom"
+
+[[sidebar.matches]]
+path = "release-notes/v0.2.0.md"
+new_title = "Release Notes v0.2.0"
+position = 1

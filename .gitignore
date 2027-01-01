@@ -1,6 +1,9 @@
 /result
 /result-*
 /.direnv
+/.ndg-cache
+/build
+/_site
 
 /bazel-*
 /tests/*/bazel-*

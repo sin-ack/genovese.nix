@@ -18,5 +18,9 @@ tag = "v{version}"
 [inputs.crane]
 url = "github:ipetkov/crane"
 
+[inputs.ndg]
+url = "github:feel-co/ndg"
+tag = "v{version}"
+
 [tack]
 recomposable = true

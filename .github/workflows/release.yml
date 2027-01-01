@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+        with:
+          use-flakehub: false
+
+      - name: Build documentation
+        run: nix build --print-build-logs .#docs
+
+      - name: Package documentation
+        run: |
+          archive="genovese-docs-${GITHUB_REF_NAME}.tar.gz"
+          tar -czf "$archive" -C result .
+          echo "DOCS_ARCHIVE=$archive" >> "$GITHUB_ENV"
+
+      - name: Upload documentation to release
+        run: gh release upload "$GITHUB_REF_NAME" "$DOCS_ARCHIVE" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

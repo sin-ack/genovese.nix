@@ -312,6 +312,19 @@ To implement your own materializer, please consult the documentation of
 `materializers` in
 [`lib/bazelVendor/default.nix`](./lib/bazelVendor/default.nix).
 
+## Documentation
+
+The project documentation is generated with [NDG](https://github.com/feel-co/ndg).
+
+- Build the static HTML documentation with `nix build .#docs` (Linux only).
+- Build the full `master` + per-release site with `./docs/build-site.sh _site`.
+- Regenerate the site locally with `ndg html`.
+
+Release notes live under [`release-notes/`](./release-notes). Published
+documentation is deployed to
+[GitHub Pages](https://sin-ack.github.io/genovese.nix/) for `master` and each
+release tag.
+
 ## License
 
 This package is licensed under the MIT (Expat) license.  See [LICENSE](./LICENSE) for details.
