@@ -144,6 +144,11 @@ jobs:
           - re2
           - selenium
           - zml
+        exclude:
+          - os: macos-latest
+            example: gvisor
+          - os: macos-latest
+            example: zml
 
     steps:
       - uses: actions/checkout@v4

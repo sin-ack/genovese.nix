@@ -91,6 +91,27 @@ g.lib.bazelBuild {
           "sha256-TOYka7Zft9m/aL5ANjZf7MA1mPM8PiW94LsLkef7j00=";
         "yq.bzl++yq+yq_linux_amd64" = "sha256-9IDt/QUg6Poc/VjVcXDIwu2VE4YBri1WoYNqs2hcd1o=";
       };
+      aarch64-linux = {
+        "aspect_bazel_lib++toolchains+bsd_tar_linux_arm64" =
+          "sha256-A2fFH/nROKcpAYixA6b/pXyWp2NA1VAT6EI8n4x83FI=";
+        "aspect_bazel_lib++toolchains+copy_directory_linux_arm64" =
+          "sha256-Wm9YImkKHOAGoDavFMFev2QnbPL5ORByodg1xCSEBlI=";
+        "aspect_bazel_lib++toolchains+copy_to_directory_linux_arm64" =
+          "sha256-Pz+/uQvo2LWQqgN6cVJHClbFibijLmFpFxD2Z1v2rqQ=";
+        "aspect_bazel_lib++toolchains+coreutils_linux_arm64" =
+          "sha256-46bPkR2hi9yjwzAnq6TQkfRfzrsBaMFd5BSiIJnrCEg=";
+        "aspect_rules_esbuild++esbuild+esbuild_linux-arm64" =
+          "sha256-pm1PwvtJryRBDyuPXrgoMhv79dxjqKatQyvm9L0yCM8=";
+        "aspect_rules_swc++swc+swc_linux-arm64-gnu" = "sha256-UWiyuLcWUlg3rT+nthuzMZt30z2HjkTx9us+ZjDEuDA=";
+        "bazel_lib++toolchains+coreutils_linux_arm64" =
+          "sha256-ozoEb3YS8SzU+z+/O85GELf1p8xSpvwqPsZ1ttqD+bo=";
+        "protobuf++protoc+prebuilt_protoc.linux_aarch_64" =
+          "sha256-SlR3A5sENBHXPegVDVpdKgal1BhhBcOXkQ2tmrbFxNo=";
+        "rules_nodejs++node+nodejs_linux_arm64" = "sha256-aMmx5Bk0ftDtl55n0KgqopULBEi0Icb7XIbhUhsP+Os=";
+        "tar.bzl++toolchains+bsd_tar_toolchains_linux_arm64" =
+          "sha256-mOJOBaxMZPsj331o5QTHoElinVgiaC0kZptpvJeV8UQ=";
+        "yq.bzl++yq+yq_linux_arm64" = "sha256-eDnDZM7MhMNPjzbK4pePgHSYaSSAzEsJe+iuRvJx6s0=";
+      };
     };
   };
 }

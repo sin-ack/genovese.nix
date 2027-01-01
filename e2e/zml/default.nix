@@ -112,6 +112,38 @@ g.lib.bazelBuild {
           "sha256-bu4TinJLUIKAC/a9nu48va7uJqAVbfD7kGPE+inWyxE=";
         "rules_zig++zig+zig_0.17.1_x86_64-linux" = "sha256-VTafq7H2JDeZAaKRQ39fXnMpb/6zCYoDIVXyDN22Gls=";
       };
+      aarch64-linux = {
+        "+cpu_plugin+llvm-libunwind1_linux_arm64" = "sha256-f4NJ1XCNF2mXtmo812mBLQwlOtQFoPrT/lWworEviKg=";
+        "+cuda_packages+cuda_compat_linux_sbsa" = "sha256-0DHlJtanfmDsVOCTyLSUpOuWU9ImWm2RD7+eK880h68=";
+        "+cuda_packages+cuda_cudart_linux_sbsa" = "sha256-mvn3d0AitYiOgQC8XEv7wBtVvinNl2sH0p/C39uK+iI=";
+        "+cuda_packages+cuda_cupti_linux_sbsa" = "sha256-GJ/9jUy0kSH14RZ/zgnO7UsHLjRGzH9OONkIUEHV1Qo=";
+        "+cuda_packages+cuda_nvcc_linux_sbsa" = "sha256-2m7QFKgvzYwNNq5ePZb63Wf3NpJfWU1ZKkjh60EIHAU=";
+        "+cuda_packages+cuda_nvrtc_linux_sbsa" = "sha256-xP8BRrcnrbHu9nP8OktXcr/thTT6dSb9pXFaGTsXgFw=";
+        "+cuda_packages+cuda_nvtx_linux_sbsa" = "sha256-qaDBQu6WmoBtq1ubPVcDLwltFe2VAxIt2ir6ae8ybz4=";
+        "+cuda_packages+cuda_tileiras_linux_sbsa" = "sha256-7OJ41eVDpBb8hrgn8GUi8VD+zQCsRYl3U3j9G4UMTBc=";
+        "+cuda_packages+cudnn_linux_sbsa" = "sha256-7+Ov5zHioUaoZULbK9K3Jz0UmuRw+szeosuDtW4L2Fw=";
+        "+cuda_packages+libcublas_linux_sbsa" = "sha256-64/tKj3Za6GA3wMx/G1bN9vCbUoC29vBgCq9k88KrW0=";
+        "+cuda_packages+libcufft_linux_sbsa" = "sha256-KOnw4/0MNh6D6FagtQ86FMbOIN/L1bgwphwXL9Mv+6k=";
+        "+cuda_packages+libcusolver_linux_sbsa" = "sha256-vU+32XXKfd6Ngj5nZ1qCBexWWXE5vaE0WGgyjQEmOJ8=";
+        "+cuda_packages+libcusparse_linux_sbsa" = "sha256-SqBoAbv4WWH473OFRwKd8qe1xlYpa7G6K4+pqW3j1YU=";
+        "+cuda_packages+libnvjitlink_linux_sbsa" = "sha256-3AQVxS3KtIRyk+ACUrDnyZz2FIDBT7CqB6IHkLOMgXI=";
+        "+cuda_packages+libnvshmem_linux_sbsa" = "sha256-+ySzQmZmLblomSuCvoZ73cVZggvRgDDQmrx71Cu0si8=";
+        "+cuda_packages+libnvvm_linux_sbsa" = "sha256-LLJE9bBTQchv+8ExXzCKOYxcZm1VRxQPiL23wIGQu34=";
+        "+cuda_packages+libzml_cuda_linux_arm64" = "sha256-DskDngFyEdAd/0JC1EfsUYMCsacisbDd8sx35TMxPHU=";
+        "+cuda_packages+llvm-libunwind1_linux_arm64" =
+          "sha256-6+TbvQHFf4rF5FqdROw++sY71XtsPARn65u7SIzptu8=";
+        "+cuda_packages+nccl_linux_arm64" = "sha256-tIiCM2bzDJCPXR4YSVAcqOgJhaB/zoDovp9fxFk0Jhg=";
+        "+cuda_packages+zlib1g_linux_arm64" = "sha256-fAhzYnOqexLn1f0VwdJshvhIRnOXXU3p9g/avSPOPvU=";
+        "bazel_lib++toolchains+copy_to_directory_linux_arm64" =
+          "sha256-N2ABuUlrbKi/6EnEopn8KoYz1aXTVSUnIQRPlzIlR3M=";
+        "bazel_lib++toolchains+coreutils_linux_arm64" =
+          "sha256-dZpnflPFLTpGMr4P1PqNk0cDaxCVWCmUHVeIEXWNqgQ=";
+        "bazel_lib++toolchains+spawn_binary_linux_arm64" =
+          "sha256-61z1uFqUvBvw2a2KGoZ5RYCyPp3BYsd7t5DoOndkXbI=";
+        "protobuf++protoc+prebuilt_protoc.linux_aarch_64" =
+          "sha256-NWgrEtywx7QRIF4qIBY+Jvq29CF5a70bsqARC0RFSfA=";
+        "rules_zig++zig+zig_0.17.1_aarch64-linux" = "sha256-gYas2doRecX1epfKTeRnapghGI3i8/YLlrMBGUzs3AE=";
+      };
     };
     gitOverrideHashes = {
       "https://github.com/iree-org/iree.git@4d4e97d00f099a21f38eeff26f82a6d9e3643a11" =

@@ -16,7 +16,8 @@ let
   target = "//cmd/bb_worker:bb_worker";
   commonNativeBuildInputs = [
     pkgs.stdenv.cc
-  ];
+  ]
+  ++ pkgs.lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
 g.lib.bazelBuild {
   name = "bb-worker";
@@ -59,6 +60,22 @@ g.lib.bazelBuild {
         "tar.bzl++toolchains+bsd_tar_toolchains_linux_amd64" =
           "sha256-TOYka7Zft9m/aL5ANjZf7MA1mPM8PiW94LsLkef7j00=";
         "yq.bzl++yq+yq_linux_amd64" = "sha256-9IDt/QUg6Poc/VjVcXDIwu2VE4YBri1WoYNqs2hcd1o=";
+      };
+      aarch64-linux = {
+        "aspect_bazel_lib++toolchains+bsd_tar_linux_arm64" =
+          "sha256-A2fFH/nROKcpAYixA6b/pXyWp2NA1VAT6EI8n4x83FI=";
+        "aspect_bazel_lib++toolchains+copy_directory_linux_arm64" =
+          "sha256-Wm9YImkKHOAGoDavFMFev2QnbPL5ORByodg1xCSEBlI=";
+        "aspect_bazel_lib++toolchains+coreutils_linux_arm64" =
+          "sha256-46bPkR2hi9yjwzAnq6TQkfRfzrsBaMFd5BSiIJnrCEg=";
+        "bazel_lib++toolchains+spawn_binary_linux_arm64" =
+          "sha256-61z1uFqUvBvw2a2KGoZ5RYCyPp3BYsd7t5DoOndkXbI=";
+        "protobuf++protoc+prebuilt_protoc.linux_aarch_64" =
+          "sha256-DXMkwb/oeYCgTgUou3OW3G+CoPnN0UnTy3KyAGvN1Hg=";
+        "rules_nodejs++node+nodejs_linux_arm64" = "sha256-YbosAJ+TIbRAaj+Lo0TKOaCyQOXO1N8QVJshWkv3sp8=";
+        "rules_python++python+python_3_11_aarch64-unknown-linux-gnu" =
+          "sha256-uybrckpGDxyu7ziMM3t89H0JuBUC+oC50QoovcEmAQk=";
+        "yq.bzl++yq+yq_linux_arm64" = "sha256-eDnDZM7MhMNPjzbK4pePgHSYaSSAzEsJe+iuRvJx6s0=";
       };
     };
   };

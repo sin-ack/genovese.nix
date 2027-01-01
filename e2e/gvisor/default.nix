@@ -60,6 +60,16 @@ g.lib.bazelBuild {
         "protobuf++protoc+prebuilt_protoc.linux_x86_64" =
           "sha256-Ip+AGvLxccIzJ6slQr38sbXce6QC2/mnI6kRH26XvbA=";
       };
+      aarch64-linux = {
+        "bazel_lib++toolchains+copy_to_directory_linux_arm64" =
+          "sha256-c3K7Hht7RyWaXhCIx7HLy1Ds+XfTYdabcZ2ACm9sJOU=";
+        "bazel_lib++toolchains+coreutils_linux_arm64" =
+          "sha256-ozoEb3YS8SzU+z+/O85GELf1p8xSpvwqPsZ1ttqD+bo=";
+        "bazel_lib++toolchains+spawn_binary_linux_arm64" =
+          "sha256-MQtvLJYRofkcQpU6HgXeuHWFsJIcrpOXl7nrKlXFtb4=";
+        "protobuf++protoc+prebuilt_protoc.linux_aarch_64" =
+          "sha256-NMlwSpl7AoNP/uK12m7t9d6BzHtL+BLDydBwCOX8jyU=";
+      };
     };
   };
 }

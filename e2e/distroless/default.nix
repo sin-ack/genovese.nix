@@ -19,7 +19,8 @@ let
   target = "//base:base_root_amd64_debian13";
   commonNativeBuildInputs = [
     pkgs.stdenv.cc
-  ];
+  ]
+  ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
 g.lib.bazelBuild {
   name = "distroless-base-debian13";
@@ -66,6 +67,24 @@ g.lib.bazelBuild {
         "rules_oci++oci+oci_regctl_linux_amd64" = "sha256-rgchvYghTgd6KzA9nKHSZH9gD7Dl1dTDrFLoixt8LKU=";
         "rules_python++python+python_3_11_x86_64-unknown-linux-gnu" =
           "sha256-avFiPR5awegXVRM5dJO7Jw5N0RMUgSL4yIlbBCr2jSI=";
+      };
+      aarch64-linux = {
+        "aspect_bazel_lib++toolchains+bsd_tar_linux_arm64" =
+          "sha256-A2fFH/nROKcpAYixA6b/pXyWp2NA1VAT6EI8n4x83FI=";
+        "aspect_bazel_lib++toolchains+coreutils_linux_arm64" =
+          "sha256-46bPkR2hi9yjwzAnq6TQkfRfzrsBaMFd5BSiIJnrCEg=";
+        "aspect_bazel_lib++toolchains+expand_template_linux_arm64" =
+          "sha256-h/hX53rlGOrCTH9AaeWGpHyaSh9fHB4lhCxB8LJONPo=";
+        "aspect_bazel_lib++toolchains+jq_linux_arm64" =
+          "sha256-sG3ch85a54xlMgFEB7cUezMliYdQOejdMK6gECTayMc=";
+        "aspect_bazel_lib++toolchains+zstd_linux_arm64" =
+          "sha256-Pi3kiu/b0AB9eXUyP7IGaIv5IVvhbjkOhfFoyw+4WAc=";
+        "bazel_lib++toolchains+coreutils_linux_arm64" =
+          "sha256-eW99rdLUUJBv5FgbZwUvoYeg1WeaBTxHy7/AtppZvm4=";
+        "bazel_lib++toolchains+zstd_linux_arm64" = "sha256-muhWcVunKn6yd31+lfrFAN2qRzdeXvA4zCN1edDnPv0=";
+        "rules_oci++oci+oci_regctl_linux_arm64" = "sha256-HFBxKm0hxSZ4Shq/8vlw8JdVPopvCCbE6skLGQVbCwg=";
+        "rules_python++python+python_3_11_aarch64-unknown-linux-gnu" =
+          "sha256-RHQ7PK0x5bcoJZWmaxI77fBU+SvKVrU4mz0u/XEk678=";
       };
     };
   };

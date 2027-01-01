@@ -16,11 +16,13 @@ let
   # (without a sysroot), and LLVM's bundle_resources invokes `env python3`.
   g = (genovese.fromBazelversionFile "${src}/.bazelversion").configure {
     unhermeticNativeBuildInputs =
-      pkgs: with pkgs; [
+      pkgs:
+      with pkgs;
+      [ python3 ]
+      ++ lib.optionals pkgs.stdenv.buildPlatform.isLinux [
         glibc
         glibc.dev
         linuxHeaders
-        python3
         stdenv.cc.cc.lib
       ];
   };
@@ -51,13 +53,19 @@ g.lib.bazelBuild {
 
     # rules_python's pycache symlinks embed the workspace root, which changes
     # when vendoring directly from a Nix store path.
-    bazelCommonArgs = [ "--repo_env=RULES_PYTHON_PYCACHE_DIR=/dev/null" ];
+    # On Darwin, prefer the Nix-provided python3 over the system one for repo rules.
+    bazelCommonArgs = [
+      "--repo_env=RULES_PYTHON_PYCACHE_DIR=/dev/null"
+    ]
+    ++ lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ "--repo_env=PATH" ];
 
     materializers = [
       (g.contrib.materializers.rules_rust {
         rulesRustVersion = "0.74.0";
         cargoBazelSha256 = {
           x86_64-linux = "460522ed30a4ccc843cf6a91f1b17a98ef1e6447739fb8d07d532f7013512dbd";
+          aarch64-linux = "df70da576a7227ef9aaf5334537c5c51fc3d0fdae12a065e123e9f41a3ad7d9f";
+          aarch64-darwin = "53f6b548a29b2b4cceaf131824ff28489dfc8437ab9f5eb96fdc8500eb531a64";
         };
       })
     ];
@@ -75,6 +83,17 @@ g.lib.bazelBuild {
           "sha256-cY9WzUPcpEI9RKbWy3421npsXaocaRvXW1C/HN5YSE0=";
         "rules_rust++rust_host_tools+rust_host_tools" =
           "sha256-1xUn+475omgndng4/dZlJ/PAv5wuYluMwGZvSJwFGQc=";
+      };
+      aarch64-linux = {
+        "+crubit_toolchains+llvm_toolchain_llvm" = "sha256-Z0YMi4t8PFqmKqV9Rsd8GeAAp3/XWIVXuyPejJELDQM=";
+        "+crubit_toolchains+rust_linux_aarch64__aarch64-unknown-linux-gnu__nightly_tools" =
+          "sha256-TvYvjMp+y6vvZlzN5K04YUqbISYKgeGeaE/dofZ3N9w=";
+        "+crubit_toolchains+rustfmt_nightly-2026-09-29__aarch64-unknown-linux-gnu_tools" =
+          "sha256-TxyltrnHNbSW3uNKYw0XO8H1RJaeLjInH/337sXKR9M=";
+        "rules_python++python+python_3_11_aarch64-unknown-linux-gnu" =
+          "sha256-uybrckpGDxyu7ziMM3t89H0JuBUC+oC50QoovcEmAQk=";
+        "rules_rust++rust_host_tools+rust_host_tools" =
+          "sha256-ikWl0Pe68yO9yav+N2jrYLFU2aWzmq9dajZn7STY3gg=";
       };
     };
   };

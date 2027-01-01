@@ -25,7 +25,8 @@ let
   target = "//dagger-compiler/main/java/dagger/internal/codegen:processor";
   commonNativeBuildInputs = [
     pkgs.stdenv.cc
-  ];
+  ]
+  ++ pkgs.lib.optionals pkgs.stdenv.buildPlatform.isDarwin [ pkgs.cctools.libtool ];
 in
 g.lib.bazelBuild {
   name = "dagger-processor";
@@ -46,6 +47,10 @@ g.lib.bazelBuild {
       x86_64-linux = {
         "rules_python++python+python_3_11_x86_64-unknown-linux-gnu" =
           "sha256-q0QncW/hqasCFcTnuecmeBTLIpSz/UYxLMdbr8k91xU=";
+      };
+      aarch64-linux = {
+        "rules_python++python+python_3_11_aarch64-unknown-linux-gnu" =
+          "sha256-EmQ06aCX7qP06DV0wn7kKKQ+V/DgodEOA6ke7mNnM04=";
       };
     };
   };

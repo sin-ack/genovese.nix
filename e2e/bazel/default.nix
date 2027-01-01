@@ -61,6 +61,16 @@ g.lib.bazelBuild {
         "rules_rs++toolchains+rustc_linux_x86_64_1_100_0" =
           "sha256-o6vV11sH+zhrlyj0fj+lHiVXkQWbUt6FInh13YSU2kw=";
       };
+      aarch64-linux = {
+        "bazel_lib++toolchains+copy_to_directory_linux_arm64" =
+          "sha256-c3K7Hht7RyWaXhCIx7HLy1Ds+XfTYdabcZ2ACm9sJOU=";
+        "bazel_lib++toolchains+coreutils_linux_arm64" =
+          "sha256-ozoEb3YS8SzU+z+/O85GELf1p8xSpvwqPsZ1ttqD+bo=";
+        "rules_python++python+python_3_11_aarch64-unknown-linux-gnu" =
+          "sha256-2ojhrvIGDnHDKCXQrtitclor+zbbLioVH77sOo1bVRg=";
+        "rules_rs++toolchains+rustc_linux_aarch64_1_100_0" =
+          "sha256-AoqRsnEJLFZJ2HXhM2E666NClVyX9Rz0knP7tb5oUtg=";
+      };
     };
   };
 }

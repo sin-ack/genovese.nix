@@ -67,6 +67,18 @@ g.lib.bazelBuild {
           "sha256-TOYka7Zft9m/aL5ANjZf7MA1mPM8PiW94LsLkef7j00=";
         "yq.bzl++yq+yq_linux_amd64" = "sha256-9IDt/QUg6Poc/VjVcXDIwu2VE4YBri1WoYNqs2hcd1o=";
       };
+      aarch64-linux = {
+        "bazel_lib++toolchains+copy_directory_linux_arm64" =
+          "sha256-mC+9RGafJvTUhiisUWv8xRKwfOx9XE+/2PaL6y3BIl8=";
+        "bazel_lib++toolchains+coreutils_linux_arm64" =
+          "sha256-dZpnflPFLTpGMr4P1PqNk0cDaxCVWCmUHVeIEXWNqgQ=";
+        "protobuf++protoc+prebuilt_protoc.linux_aarch_64" =
+          "sha256-DXMkwb/oeYCgTgUou3OW3G+CoPnN0UnTy3KyAGvN1Hg=";
+        "rules_nodejs++node+nodejs_linux_arm64" = "sha256-6m4+o/j5bB2EJRBhj9IZI82UWWWSB3moF/5LbcRTPnA=";
+        "tar.bzl++toolchains+bsd_tar_toolchains_linux_arm64" =
+          "sha256-mOJOBaxMZPsj331o5QTHoElinVgiaC0kZptpvJeV8UQ=";
+        "yq.bzl++yq+yq_linux_arm64" = "sha256-eDnDZM7MhMNPjzbK4pePgHSYaSSAzEsJe+iuRvJx6s0=";
+      };
     };
   };
 }
