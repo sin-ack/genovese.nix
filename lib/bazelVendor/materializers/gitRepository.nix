@@ -58,29 +58,12 @@ let
       # `-p<patchStrip or 0>` (instead of append, so later `-pN` flags in
       # `patchArgs` still take precedence, matching `utils.bzl`).
       patchArgs = [ "-p${toString (args.patchStrip or 0)}" ] ++ (args.patchArgs or [ ]);
-      # FIXME: This won't work unless we give a way for nativeBuildInputs to
-      #        be provided to gitSource.
       patchCmds = args.patchCmds or [ ];
-      useBuiltinPatchSemantics = !(args ? patchTool);
-      # FIXME: This won't work unless we give a way for nativeBuildInputs to
-      #        be provided to gitSource.
       patchTool = args.patchTool or (lib.getExe pkgs.pkgsBuildBuild.patch);
 
-      applyPatchCmd =
-        if useBuiltinPatchSemantics then
-          # Bazel's built-in Java PatchUtil (java-diff-utils) computes the
-          # insertion index for zero-context hunks (`@@ -N,0 +M,K @@`, N > 0)
-          # as 0-indexed `N - 1` (inserting before line N), whereas GNU patch
-          # inserts after line N.  Adjust the hunk header so GNU patch matches
-          # Bazel's native patch semantics.
-          ''
-            awk '/^@@ -[1-9][0-9]*,0 \+/ {
-              split($2, a, ",")
-              n = substr(a[1], 2) + 0
-              $2 = "-" (n - 1) ",0"
-            } { print }' "$patch" | ${patchTool} --no-backup-if-mismatch''
-        else
-          "${patchTool}";
+      needPatch = remotePatches != [ ] || patches != [ ];
+      # FIXME: Any non-"-p" argument also triggers a fallback to a system patch.
+      useBuiltinPatchSemantics = !(args ? patchTool);
 
       processedSource = pkgs.stdenvNoCC.mkDerivation {
         # FIXME: Obtain module name here
@@ -111,19 +94,59 @@ let
           else
             ""
         )
+        + (
+          if useBuiltinPatchSemantics then
+            ''
+              patch() {
+                local patchFile="$1"
+                shift
+
+                # Bazel's built-in Java PatchUtil (java-diff-utils) computes the
+                # insertion index for zero-context hunks (`@@ -N,0 +M,K @@`, N > 0)
+                # as 0-indexed `N - 1` (inserting before line N), whereas GNU patch
+                # inserts after line N.  Adjust the hunk header so GNU patch matches
+                # Bazel's native patch semantics.
+                awk '/^@@ -[1-9][0-9]*,0 \+/ {
+                  split($2, a, ",")
+                  n = substr(a[1], 2) + 0
+                  $2 = "-" (n - 1) ",0"
+                } { print }' "$patchFile" | command ${patchTool} "$@"
+              }
+            ''
+          else
+            ''
+              patch() {
+                local patchFile="$1"
+                shift
+
+                command ${patchTool} "$@" < "$patchFile"
+              }
+            ''
+        )
+        + (lib.optionalString needPatch ''
+          applyPatch() {
+            local patchFile="$1"
+            shift
+
+            if patch "$patchFile" --dry-run --no-backup-if-mismatch "$@" >/dev/null 2>&1; then
+              patch "$patchFile" --no-backup-if-mismatch "$@"
+            else
+              # Bazel's built-in PatchUtil does not anchor asymmetric-context hunks
+              # (where prefix_context > suffix_context) to EOF, whereas GNU patch
+              # requires fuzz >= (prefix_context - suffix_context) to match them.
+              patch "$patchFile" --no-backup-if-mismatch --fuzz=3 "$@"
+            fi
+          }
+        '')
         + ''
 
           cd "$out"
 
           for patch in ${lib.escapeShellArgs remotePatches}; do
-            ${applyPatchCmd} -p${toString (args.remotePatchStrip or 0)}${
-              lib.optionalString (!useBuiltinPatchSemantics) ''< "$patch"''
-            }
+            applyPatch "$patch" -p${toString (args.remotePatchStrip or 0)}
           done
           for patch in ${lib.escapeShellArgs patches}; do
-            ${applyPatchCmd} ${lib.escapeShellArgs patchArgs}${
-              lib.optionalString (!useBuiltinPatchSemantics) ''< "$patch"''
-            }
+            applyPatch "$patch" ${lib.escapeShellArgs patchArgs}
           done
           for cmd in ${lib.escapeShellArgs patchCmds}; do
             eval "$cmd"

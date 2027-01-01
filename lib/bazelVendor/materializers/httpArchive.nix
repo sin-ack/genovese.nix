@@ -60,6 +60,7 @@ let
       localPatches ? [ ],
       patchStrip ? 0,
       patchArgs ? [ ],
+      patchTool ? null,
       # List of { path, pathSrc } for files to overlay on top.
       localFiles ? [ ],
     }:
@@ -73,7 +74,6 @@ let
         "nupkg"
         "whl"
       ];
-      needPatch = remotePatches != [ ] || localPatches != [ ];
 
       unpackTools = {
         "zip" = [ pkgs.pkgsBuildBuild.unzip ];
@@ -137,12 +137,16 @@ let
       cleanAddPrefix = lib.removeSuffix "/" (lib.removePrefix "/" addPrefix);
       effectivePatchArgs = [ "-p${toString patchStrip}" ] ++ patchArgs;
 
+      needPatch = remotePatches != [ ] || localPatches != [ ];
+      # FIXME: Any non-"-p" argument also triggers a fallback to a system patch.
+      useBuiltinPatchSemantics = patchTool == null;
+      effectivePatchTool =
+        if patchTool != null then patchTool else (lib.getExe pkgs.pkgsBuildBuild.patch);
+
       repositoryContents = pkgs.stdenvNoCC.mkDerivation {
         name = "bzlmod-http-archive-${lib.strings.sanitizeDerivationName canonicalName}";
 
-        nativeBuildInputs =
-          (unpackTools.${resolvedArchiveType} or [ ])
-          ++ (lib.optional needPatch pkgs.pkgsBuildBuild.gnupatch);
+        nativeBuildInputs = unpackTools.${resolvedArchiveType} or [ ];
 
         phases = [ "installPhase" ];
         installPhase = ''
@@ -195,17 +199,47 @@ let
           cp --no-preserve=mode "${f.drv}" "$out/${f.path}"
           chmod +x "$out/${f.path}"
         '') remoteFiles)
+        + (
+          if useBuiltinPatchSemantics then
+            ''
+              patch() {
+                local patchFile="$1"
+                shift
+
+                # Bazel's built-in Java PatchUtil (java-diff-utils) computes the
+                # insertion index for zero-context hunks (`@@ -N,0 +M,K @@`, N > 0)
+                # as 0-indexed `N - 1` (inserting before line N), whereas GNU patch
+                # inserts after line N.  Adjust the hunk header so GNU patch matches
+                # Bazel's native patch semantics.
+                awk '/^@@ -[1-9][0-9]*,0 \+/ {
+                  split($2, a, ",")
+                  n = substr(a[1], 2) + 0
+                  $2 = "-" (n - 1) ",0"
+                } { print }' "$patchFile" | command ${effectivePatchTool} "$@"
+              }
+            ''
+          else
+            ''
+              patch() {
+                local patchFile="$1"
+                shift
+
+                command ${effectivePatchTool} "$@" < "$patchFile"
+              }
+            ''
+        )
         + (lib.optionalString needPatch ''
-          apply_patch() {
+          applyPatch() {
             local patchFile="$1"
             shift
-            if patch --dry-run --no-backup-if-mismatch "$@" < "$patchFile" >/dev/null 2>&1; then
-              patch --no-backup-if-mismatch "$@" < "$patchFile"
+
+            if patch "$patchFile" --dry-run --no-backup-if-mismatch "$@" >/dev/null 2>&1; then
+              patch "$patchFile" --no-backup-if-mismatch "$@"
             else
               # Bazel's built-in PatchUtil does not anchor asymmetric-context hunks
               # (where prefix_context > suffix_context) to EOF, whereas GNU patch
               # requires fuzz >= (prefix_context - suffix_context) to match them.
-              patch --no-backup-if-mismatch --fuzz=3 "$@" < "$patchFile"
+              patch "$patchFile" --no-backup-if-mismatch --fuzz=3 "$@"
             fi
           }
         '')
@@ -213,7 +247,7 @@ let
           (
             cd "$out"
             for patchFile in ${lib.escapeShellArgs remotePatches}; do
-              apply_patch "$patchFile" -p${toString remotePatchStrip}
+              applyPatch "$patchFile" -p${toString remotePatchStrip}
             done
           )
         '')
@@ -225,7 +259,7 @@ let
           (
             cd "$out"
             for patchFile in ${lib.escapeShellArgs localPatches}; do
-              apply_patch "$patchFile" ${lib.escapeShellArgs effectivePatchArgs}
+              applyPatch "$patchFile" ${lib.escapeShellArgs effectivePatchArgs}
             done
           )
         '')
