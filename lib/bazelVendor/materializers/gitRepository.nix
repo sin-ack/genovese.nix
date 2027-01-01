@@ -41,9 +41,12 @@ let
           in
           if (args ? sparseCheckout) && args.sparseCheckout != null && args.sparseCheckout != [ ] then
             builtins.warn ''
-              Git source specifies sparseCheckout but `gitOverrideHash` doesn't exist for
-              \"${remote}@${commit}\".  Sparse checkout was not applied.  Please see the
-              documentation for `bazelVendor.gitOverrideHashes` on how to fix this.
+              Git source specifies sparseCheckout but `gitOverrideHash` doesn't exist for:
+
+                  "${remote}@${commit}"
+
+              Sparse checkout was not applied.  Please see the documentation for
+              `bazelVendor.gitOverrideHashes` on how to fix this.
             '' source
           else
             source;
