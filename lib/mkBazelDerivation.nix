@@ -203,11 +203,13 @@ else
   pkgs.stdenvNoCC.mkDerivation (
     rest
     // {
-      nativeBuildInputs =
-        (rest.nativeBuildInputs or [ ])
-        ++ lib.optionals (!enableInstallBaseShim) [
-          pkgs.findutils
-        ];
+      nativeBuildInputs = [
+        pkgs.cacert
+      ]
+      ++ (rest.nativeBuildInputs or [ ])
+      ++ lib.optionals (!enableInstallBaseShim) [
+        pkgs.findutils
+      ];
 
       __darwinAllowLocalNetworking = true;
 
