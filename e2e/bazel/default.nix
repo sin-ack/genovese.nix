@@ -41,6 +41,10 @@ g.lib.bazelBuild {
     targets = [ "//src:bazel" ];
     nativeBuildInputs = commonNativeBuildInputs;
 
+    # rules_python's pycache symlinks embed the workspace root, which changes
+    # when vendoring directly from a Nix store path.
+    bazelCommonArgs = [ "--repo_env=RULES_PYTHON_PYCACHE_DIR=/dev/null" ];
+
     materializers = [ (g.contrib.materializers.rules_rs { }) ];
 
     repoHashes = {
@@ -53,7 +57,7 @@ g.lib.bazelBuild {
         "bazel_lib++toolchains+coreutils_linux_amd64" =
           "sha256-WHJsoA6Ld+ccymp+xufJpNvJeeJB5JRSmlTZAIsoLL0=";
         "rules_python++python+python_3_11_x86_64-unknown-linux-gnu" =
-          "sha256-YrJfb5V9YH7bJpf3qmuUeGaxYa+zwBBfBCv2AGXk6TI=";
+          "sha256-++5OSFrcY9NXFkMssL5aLLsI0KnA18FAt+kC/2+/X+M=";
         "rules_rs++toolchains+rustc_linux_x86_64_1_100_0" =
           "sha256-o6vV11sH+zhrlyj0fj+lHiVXkQWbUt6FInh13YSU2kw=";
       };
